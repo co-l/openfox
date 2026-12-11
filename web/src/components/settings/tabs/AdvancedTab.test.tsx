@@ -110,4 +110,41 @@ describe('AdvancedTab', () => {
     await userEvent.setup().click(dynamicToggle!)
     expect(mockSetSetting).toHaveBeenCalledWith('llm.dynamicSystemPrompt', 'true')
   })
+
+  it('renders update channel selector, asks confirmation, and changes channel', async () => {
+    const user = userEvent.setup()
+    const { container } = render(<AdvancedTab onClose={vi.fn()} />)
+    expect(container.textContent).toContain('Update Channel')
+
+    const select = container.querySelector('select') as HTMLSelectElement
+    expect(select).toBeTruthy()
+
+    await user.selectOptions(select, 'pre-release')
+    expect(document.body.textContent).toContain('Switch to Pre-release branch?')
+
+    const confirmBtn = Array.from(document.body.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Switch branch'),
+    )
+    expect(confirmBtn).toBeTruthy()
+    await user.click(confirmBtn!)
+
+    expect(mockSetSetting).toHaveBeenCalledWith('update.channel', 'pre-release')
+    expect(container.textContent).toContain('Warning: this branch may be unstable')
+
+    await user.selectOptions(select, 'dev')
+    expect(document.body.textContent).toContain('Switch to Dev branch?')
+    const confirmBtnDev = Array.from(document.body.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Switch branch'),
+    )
+    await user.click(confirmBtnDev!)
+
+    expect(mockSetSetting).toHaveBeenCalledWith('update.channel', 'dev')
+    expect(container.textContent).toContain('Warning: this branch is even less stable')
+  })
+
+  it('renders backups section and create backup button', () => {
+    const { container } = render(<AdvancedTab onClose={vi.fn()} />)
+    expect(container.textContent).toContain('Backups & Rollback')
+    expect(container.textContent).toContain('Create Backup')
+  })
 })

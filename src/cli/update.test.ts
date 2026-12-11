@@ -96,4 +96,57 @@ describe('runUpdate', () => {
     expect(args).toEqual([])
     expect((opts as { shell?: boolean }).shell).toBe(true)
   })
+
+  it('never runs git checkout/pull in the caller working directory', async () => {
+    mockSpawnSync.mockImplementation((...callArgs: Parameters<typeof spawnSync>) => {
+      const [cmd, args] = callArgs
+      const command = String(cmd)
+      const argv = Array.isArray(args) ? args.map(String) : []
+
+      if (command.includes('npm view')) return spawnResult(0, '2.0.0\n')
+      if (command === 'git' && argv[0] === 'rev-parse' && argv.includes('--show-toplevel')) {
+        // A repository that is not the OpenFox install root must not be touched.
+        return spawnResult(0, '/somewhere/else\n')
+      }
+      return spawnResult(0)
+    })
+
+    const { runUpdate } = await import('./update.js')
+
+    expect(await runUpdate({ refreshLauncher: async () => 0 })).toBe(0)
+
+    const gitCalls = mockSpawnSync.mock.calls.filter(([cmd]) => String(cmd) === 'git')
+    const mutating = gitCalls.filter(([, args]) => {
+      const argv = Array.isArray(args) ? args.map(String) : []
+      return argv[0] === 'checkout' || argv[0] === 'pull'
+    })
+    expect(mutating).toHaveLength(0)
+  })
+
+  it('fails when a git step fails instead of reporting success', async () => {
+    mockSpawnSync.mockImplementation((...callArgs: Parameters<typeof spawnSync>) => {
+      const [cmd, args] = callArgs
+      const command = String(cmd)
+      const argv = Array.isArray(args) ? args.map(String) : []
+
+      if (command.includes('npm view')) return spawnResult(0, '2.0.0\n')
+      if (command === 'git' && argv[0] === 'rev-parse' && argv.includes('--show-toplevel')) {
+        // The OpenFox install root (vitest runs from the package root).
+        return spawnResult(0, `${process.cwd()}\n`)
+      }
+      if (command === 'git' && argv[0] === 'describe') return spawnResult(1)
+      if (command === 'git' && argv[0] === 'rev-parse' && argv.includes('--short')) return spawnResult(1)
+      if (command === 'git' && argv[0] === 'checkout') {
+        return { ...spawnResult(1), stderr: 'error: Your local changes would be overwritten' } as ReturnType<
+          typeof spawnSync
+        >
+      }
+      return spawnResult(0)
+    })
+
+    const { runUpdate } = await import('./update.js')
+
+    expect(await runUpdate({ channel: 'dev', refreshLauncher: async () => 0 })).toBe(1)
+    expect(vi.mocked(console.error).mock.calls.flat().join('\n')).toContain('Your local changes')
+  })
 })

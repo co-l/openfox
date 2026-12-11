@@ -122,6 +122,34 @@ describe('Auto Update Routes', () => {
       // Should have called spawn for git fetch
       expect(mockSpawn).toHaveBeenCalled()
     })
+    it('checks the pre-release branch when channel is pre-release', async () => {
+      const res = await fetch(`${baseUrl}/api/auto-update/check?channel=pre-release&force=true`)
+      expect(res.status).toBe(200)
+      const body = (await res.json()) as { channel: string; latest: string }
+      expect(body.channel).toBe('pre-release')
+
+      // The channel must actually route to its branch, not just echo back.
+      const fetchCalls = mockSpawn.mock.calls.filter(
+        ([cmd, args]) => cmd === 'git' && Array.isArray(args) && args[0] === 'fetch',
+      )
+      expect(fetchCalls.length).toBeGreaterThan(0)
+      const branches = fetchCalls.map(([, args]) => (args as string[]).join(' '))
+      expect(branches.some((b) => b.includes('pre-release'))).toBe(true)
+    })
+
+    it('checks the develop branch when channel is dev', async () => {
+      const res = await fetch(`${baseUrl}/api/auto-update/check?channel=dev&force=true`)
+      expect(res.status).toBe(200)
+      const body = (await res.json()) as { channel: string; latest: string }
+      expect(body.channel).toBe('dev')
+
+      const fetchCalls = mockSpawn.mock.calls.filter(
+        ([cmd, args]) => cmd === 'git' && Array.isArray(args) && args[0] === 'fetch',
+      )
+      expect(fetchCalls.length).toBeGreaterThan(0)
+      const branches = fetchCalls.map(([, args]) => (args as string[]).join(' '))
+      expect(branches.some((b) => b.includes('develop'))).toBe(true)
+    })
   })
 
   describe('POST /api/auto-update (no auth required)', () => {

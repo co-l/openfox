@@ -10,7 +10,8 @@ type ModalState = 'ready' | 'updating' | 'complete' | 'failed' | 'restarting' | 
 interface AutoUpdateModalProps {
   isOpen: boolean
   onClose: () => void
-  versionInfo: { current: string; latest: string } | null
+  versionInfo: { current: string; latest: string; channel?: string } | null
+  channel?: string
 }
 
 const POLL_INTERVAL_MS = 1_000
@@ -38,11 +39,12 @@ function FallbackPanel({
   )
 }
 
-export function AutoUpdateModal({ isOpen, onClose, versionInfo }: AutoUpdateModalProps) {
+export function AutoUpdateModal({ isOpen, onClose, versionInfo, channel: propChannel }: AutoUpdateModalProps) {
   const t = useT()
   const [state, setState] = useState<ModalState>('ready')
   const [progressDots, setProgressDots] = useState('')
   const [modalVersionInfo, setModalVersionInfo] = useState(versionInfo)
+  const [activeChannel, setActiveChannel] = useState<string | null>(propChannel ?? versionInfo?.channel ?? null)
   const [updatedVersion, setUpdatedVersion] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [restartAvailable, setRestartAvailable] = useState(false)
@@ -71,12 +73,14 @@ export function AutoUpdateModal({ isOpen, onClose, versionInfo }: AutoUpdateModa
     let cancelled = false
     void (async () => {
       try {
-        const res = await fetch(appUrl('/api/auto-update/check'))
-        const data = (await res.json()) as { current?: string; latest?: string; isService?: boolean }
+        const query = propChannel ? `?channel=${propChannel}` : ''
+        const res = await fetch(appUrl(`/api/auto-update/check${query}`))
+        const data = (await res.json()) as { current?: string; latest?: string; isService?: boolean; channel?: string }
         if (cancelled) return
         setServiceMode(Boolean(data.isService))
+        if (data.channel) setActiveChannel(data.channel)
         if (!versionInfoRef.current && data.current && data.latest) {
-          setModalVersionInfo({ current: data.current, latest: data.latest })
+          setModalVersionInfo({ current: data.current, latest: data.latest, channel: data.channel })
         }
       } catch {
         if (!cancelled) setServiceMode(false)
@@ -85,7 +89,7 @@ export function AutoUpdateModal({ isOpen, onClose, versionInfo }: AutoUpdateModa
     return () => {
       cancelled = true
     }
-  }, [isOpen])
+  }, [isOpen, propChannel])
 
   useEffect(() => {
     if (!isOpen || (state !== 'updating' && state !== 'restarting')) return
@@ -204,7 +208,12 @@ export function AutoUpdateModal({ isOpen, onClose, versionInfo }: AutoUpdateModa
     setErrorMessage(null)
 
     try {
-      const res = await authFetch('/api/auto-update', { method: 'POST' })
+      const channelToSend = activeChannel ?? propChannel
+      const res = await authFetch('/api/auto-update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(channelToSend ? { channel: channelToSend } : {}),
+      })
       const data = (await res.json()) as { success: boolean; version?: string; error?: string; isService: boolean }
 
       if (data.success) {
@@ -369,6 +378,42 @@ export function AutoUpdateModal({ isOpen, onClose, versionInfo }: AutoUpdateModa
           <div className="flex justify-between text-sm pb-2">
             <span className="text-text-muted">{t({ en: 'Latest version', fr: 'Dernière version' })}</span>
             <span className="text-accent-primary font-mono font-semibold">{modalVersionInfo.latest}</span>
+          </div>
+        )}
+
+        {(activeChannel === 'pre-release' || propChannel === 'pre-release') && (
+          <div className="p-3 rounded bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300">
+            <div className="font-semibold mb-1">{t({ en: 'Pre-release channel', fr: 'Canal pre-release' })}</div>
+            <div>
+              {t({
+                en: 'Warning: this branch may be unstable. If you encounter any problems following an update, please report them on Git so we can fix them before the release is shipped.',
+                fr: 'Attention : cette branche peut être instable. Si vous rencontrez des problèmes suite à une mise à jour, merci de faire un retour sur Git pour que l’on corrige avant que la version soit livrée.',
+              })}
+            </div>
+          </div>
+        )}
+
+        {(activeChannel === 'dev' || propChannel === 'dev') && (
+          <div className="p-3 rounded bg-rose-500/10 border border-rose-500/20 text-xs text-rose-300">
+            <div className="font-semibold mb-1">{t({ en: 'Development channel', fr: 'Canal de développement' })}</div>
+            <div>
+              {t({
+                en: 'Warning: this branch is even less stable because tests are not guaranteed.',
+                fr: 'Attention : cette branche est encore moins stable car les tests ne sont pas garantis.',
+              })}
+            </div>
+          </div>
+        )}
+
+        {state === 'ready' && (
+          <div className="text-xs text-text-muted flex items-center gap-1.5 px-1">
+            <span aria-hidden="true">{t({ en: '🛡️', fr: '🛡️' })}</span>
+            <span>
+              {t({
+                en: 'A backup of your configuration and database will be created before updating.',
+                fr: 'Une sauvegarde de votre configuration et base de données sera créée avant la mise à jour.',
+              })}
+            </span>
           </div>
         )}
 

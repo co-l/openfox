@@ -4,17 +4,19 @@ import { spawn } from 'node:child_process'
 import { VERSION } from '../../constants.js'
 import { logger } from '../utils/logger.js'
 import { serverT } from '../i18n.js'
+import { getSetting, SETTINGS_KEYS } from '../db/settings.js'
+import type { DatabaseRouteOptions } from '../types/route-options.js'
 
-export interface AutoUpdateRoutesOptions {
-  requireAuth?: (req: Request) => Promise<boolean>
-}
+export type UpdateChannel = 'stable' | 'pre-release' | 'dev'
+
+export type AutoUpdateRoutesOptions = DatabaseRouteOptions
 
 let updateInProgress = false
 
-const CACHE_TTL_MS = 60 * 60 * 1000 // 1 hour
+const CACHE_TTL_MS = 60 * 60 * 1000
 
 interface VersionCache {
-  data: { current: string; latest: string; isUpdateAvailable: boolean; isService: boolean } | null
+  data: { current: string; latest: string; isUpdateAvailable: boolean; isService: boolean; channel: string } | null
   timestamp: number
 }
 
@@ -48,7 +50,6 @@ async function checkAuth(req: Request, opts: AutoUpdateRoutesOptions): Promise<b
   return true
 }
 
-/** Reject the request with a 401 when auth is required and fails. */
 async function requireAuth(req: Request, res: Response, opts: AutoUpdateRoutesOptions): Promise<boolean> {
   if (await checkAuth(req, opts)) return true
   res.status(401).json({ error: serverT({ en: 'Unauthorized', fr: 'Non autorisé' }) })
@@ -57,6 +58,19 @@ async function requireAuth(req: Request, res: Response, opts: AutoUpdateRoutesOp
 
 function isDevMode(): boolean {
   return process.env['NODE_ENV'] === 'development'
+}
+
+export function getEffectiveChannel(requestedChannel?: string): UpdateChannel {
+  if (requestedChannel === 'pre-release' || requestedChannel === 'dev' || requestedChannel === 'stable') {
+    return requestedChannel
+  }
+  try {
+    const saved = getSetting(SETTINGS_KEYS.UPDATE_CHANNEL)
+    if (saved === 'pre-release' || saved === 'dev') return saved
+  } catch (err) {
+    void err
+  }
+  return 'stable'
 }
 
 async function getRemote(): Promise<string> {
@@ -77,32 +91,51 @@ async function getRemote(): Promise<string> {
         .filter(Boolean)
       if (remotes.includes('upstream')) resolve('upstream')
       else if (remotes.includes('origin')) resolve('origin')
+      else if (remotes.includes('co-l')) resolve('co-l')
       else resolve('origin')
     })
     child.on('error', () => resolve('origin'))
   })
 }
 
-async function getLatestDevelopVersion(): Promise<string> {
+/** `npm view <target> version`, or null when npm cannot answer. */
+function viewNpmVersion(target: string): Promise<string | null> {
+  return new Promise<string | null>((resolve) => {
+    const win = process.platform === 'win32'
+    const child = spawn(win ? `npm view ${target} version` : 'npm', win ? [] : ['view', target, 'version'], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      shell: win,
+      windowsHide: true,
+    })
+    let stdout = ''
+    child.stdout?.on('data', (d) => {
+      stdout += d.toString()
+    })
+    child.on('close', (code) => resolve(code === 0 && stdout.trim() ? stdout.trim() : null))
+    child.on('error', () => resolve(null))
+  })
+}
+
+async function getLatestBranchVersion(branch: string): Promise<string> {
   const remote = await getRemote()
 
   return new Promise<string>((resolve) => {
-    const fetchChild = spawn('git', ['fetch', remote, 'develop', '--no-tags'], {
+    const fetchChild = spawn('git', ['fetch', remote, branch, '--no-tags'], {
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     })
 
     fetchChild.on('error', (err) => {
-      logger.error('[auto-update] Git fetch error', { error: err.message })
+      logger.error('[auto-update] Git fetch error', { error: err.message, branch })
       resolve('unknown')
     })
 
     fetchChild.on('close', (code) => {
       if (code !== 0) {
-        logger.warn('[auto-update] Git fetch failed, trying local tags...')
+        logger.warn(`[auto-update] Git fetch failed for ${branch}, trying local tags...`)
       }
 
-      const tagChild = spawn('git', ['describe', '--tags', '--abbrev=0', `${remote}/develop`], {
+      const tagChild = spawn('git', ['describe', '--tags', '--abbrev=0', `${remote}/${branch}`], {
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
       })
@@ -116,29 +149,43 @@ async function getLatestDevelopVersion(): Promise<string> {
         if (tagCode === 0 && tagOutput.trim()) {
           resolve(tagOutput.trim())
         } else {
-          // Fallback: try local develop branch
-          const fallbackChild = spawn('git', ['describe', '--tags', '--abbrev=0', 'develop'], {
+          const revChild = spawn('git', ['rev-parse', '--short', `${remote}/${branch}`], {
             stdio: ['ignore', 'pipe', 'pipe'],
             windowsHide: true,
           })
-          let fallbackOutput = ''
-          fallbackChild.stdout?.on('data', (data) => {
-            fallbackOutput += data.toString()
+          let revOutput = ''
+          revChild.stdout?.on('data', (data) => {
+            revOutput += data.toString()
           })
-          fallbackChild.on('close', (fallbackCode) => {
-            if (fallbackCode === 0 && fallbackOutput.trim()) {
-              resolve(fallbackOutput.trim())
+          revChild.on('close', (revCode) => {
+            if (revCode === 0 && revOutput.trim()) {
+              resolve(revOutput.trim())
             } else {
-              logger.warn('[auto-update] No tags found on develop branch')
-              resolve('unknown')
+              const fallbackChild = spawn('git', ['describe', '--tags', '--abbrev=0', branch], {
+                stdio: ['ignore', 'pipe', 'pipe'],
+                windowsHide: true,
+              })
+              let fallbackOutput = ''
+              fallbackChild.stdout?.on('data', (data) => {
+                fallbackOutput += data.toString()
+              })
+              fallbackChild.on('close', (fallbackCode) => {
+                if (fallbackCode === 0 && fallbackOutput.trim()) {
+                  resolve(fallbackOutput.trim())
+                } else {
+                  logger.warn(`[auto-update] No tags found on ${branch} branch`)
+                  resolve('unknown')
+                }
+              })
+              fallbackChild.on('error', () => resolve('unknown'))
             }
           })
-          fallbackChild.on('error', () => resolve('unknown'))
+          revChild.on('error', () => resolve('unknown'))
         }
       })
 
       tagChild.on('error', (err) => {
-        logger.error('[auto-update] Git tag error', { error: err.message })
+        logger.error('[auto-update] Git tag error', { error: err.message, branch })
         resolve('unknown')
       })
     })
@@ -153,57 +200,48 @@ export function createAutoUpdateRoutes(options: AutoUpdateRoutesOptions = {}): R
     const isDev = isDevMode()
     const current = VERSION
     const forceRefresh = req.query['force'] === 'true'
+    const channel = getEffectiveChannel(typeof req.query['channel'] === 'string' ? req.query['channel'] : undefined)
 
-    // Check cache first (unless force refresh)
-    if (!forceRefresh && versionCache.data && Date.now() - versionCache.timestamp < CACHE_TTL_MS) {
+    if (
+      !forceRefresh &&
+      versionCache.data &&
+      versionCache.data.channel === channel &&
+      Date.now() - versionCache.timestamp < CACHE_TTL_MS
+    ) {
       res.json({ ...versionCache.data, isService })
       return
     }
 
     try {
-      const latest = isDev
-        ? await getLatestDevelopVersion()
-        : await new Promise<string>((resolve, reject) => {
-            // On Windows npm is npm.cmd, not directly spawnable (CVE-2024-27980):
-            // go through the shell as a single string (fixed args, avoids DEP0190).
-            const win = process.platform === 'win32'
-            const child = spawn(win ? 'npm view openfox version' : 'npm', win ? [] : ['view', 'openfox', 'version'], {
-              stdio: ['ignore', 'pipe', 'pipe'],
-              shell: win,
-              windowsHide: true,
-            })
-            let stdout = ''
-            child.stdout?.on('data', (data) => {
-              stdout += data.toString()
-            })
-            child.on('close', (code) => {
-              if (code === 0) {
-                resolve(stdout.trim())
-              } else {
-                reject(new Error(`npm view exited with code ${code}`))
-              }
-            })
-            child.on('error', reject)
-            setTimeout(() => {
-              child.kill()
-              reject(new Error('npm view timed out'))
-            }, 10_000)
-          })
+      let latest = 'unknown'
+
+      const branchForChannel = channel === 'pre-release' ? 'pre-release' : channel === 'dev' ? 'develop' : null
+      const npmTag = channel === 'pre-release' ? 'pre-release' : channel === 'dev' ? 'dev' : null
+
+      if (branchForChannel) {
+        let fromBranch = await getLatestBranchVersion(branchForChannel)
+        if (fromBranch === 'unknown' && npmTag) {
+          const fromNpm = await viewNpmVersion(`openfox@${npmTag}`)
+          if (fromNpm) fromBranch = fromNpm
+        }
+        latest = fromBranch
+      } else {
+        latest = isDev ? await getLatestBranchVersion('develop') : (await viewNpmVersion('openfox')) || 'unknown'
+      }
 
       const currentVersion = isDev ? current.replace(/-dev$/, '') : current
       const latestVersion = latest.replace(/^v/, '')
-      const isUpdateAvailable = currentVersion !== latestVersion
+      const isUpdateAvailable = latestVersion !== 'unknown' && currentVersion !== latestVersion
 
-      // Cache the result (use latestVersion without 'v' prefix for consistency)
       const now = Date.now()
-      versionCache.data = { current, latest: latestVersion, isUpdateAvailable, isService }
+      versionCache.data = { current, latest: latestVersion, isUpdateAvailable, isService, channel }
       versionCache.timestamp = now
 
-      res.json({ current, latest: latestVersion, isUpdateAvailable, isService })
+      res.json({ current, latest: latestVersion, isUpdateAvailable, isService, channel })
     } catch (err) {
       logger.error('[auto-update] Error in version check', { error: err instanceof Error ? err.message : String(err) })
       const currentVersion = isDev ? current.replace(/-dev$/, '') : current
-      res.json({ current, latest: currentVersion, isUpdateAvailable: false, isService })
+      res.json({ current, latest: currentVersion, isUpdateAvailable: false, isService, channel })
     }
   })
 
@@ -220,10 +258,13 @@ export function createAutoUpdateRoutes(options: AutoUpdateRoutesOptions = {}): R
     updateInProgress = true
 
     try {
+      const channel = getEffectiveChannel(typeof req.body?.channel === 'string' ? req.body.channel : undefined)
+
       const isService = isRunningAsService()
-      // Single command string through the shell: resolves openfox on PATH on
-      // every platform (was hardcoded `bash -c`, broken on Windows).
-      const child = spawn('openfox update', {
+      // The CLI creates the pre-update backup itself; creating one here too
+      // would double the backup history for every UI update.
+      const updateCommand = channel && channel !== 'stable' ? `openfox update --channel ${channel}` : 'openfox update'
+      const child = spawn(updateCommand, {
         stdio: ['ignore', 'pipe', 'pipe'],
         shell: true,
         windowsHide: true,
@@ -252,13 +293,13 @@ export function createAutoUpdateRoutes(options: AutoUpdateRoutesOptions = {}): R
       if (exitCode === 0) {
         const versionMatch = stdout.match(/(?:Updated|Mis à jour) ?: ([\d.]+)/)
         const version = versionMatch?.[1] ?? VERSION
-        res.json({ success: true, version, isService })
+        res.json({ success: true, version, isService, channel })
       } else {
         const error =
           exitCode === null
             ? serverT({ en: 'Update timed out', fr: 'Mise à jour expirée' })
             : stderr || stdout || serverT({ en: 'Update failed', fr: 'Échec de la mise à jour' })
-        res.json({ success: false, error, isService })
+        res.json({ success: false, error, isService, channel })
       }
     } catch (err) {
       res.status(500).json({

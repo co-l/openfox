@@ -5,7 +5,7 @@ import type { Mode } from './main.js'
 
 export function getGlobalConfigDir(mode: Mode): string {
   if (mode === 'test') {
-    return join(process.cwd(), 'e2e', '.openfox-test')
+    return process.env['OPENFOX_TEST_DIR'] ?? join(process.cwd(), 'e2e', '.openfox-test')
   }
   const suffix = mode === 'development' ? '-dev' : ''
   const home = homedir()
@@ -33,6 +33,9 @@ export function getAuthKeyPath(mode: Mode): string {
 }
 
 export function getGlobalDataDir(mode: Mode): string {
+  if (mode === 'test') {
+    return process.env['OPENFOX_TEST_DIR'] ?? join(process.cwd(), 'e2e', '.openfox-test')
+  }
   const suffix = mode === 'development' ? '-dev' : ''
   const home = homedir()
 

@@ -85,7 +85,8 @@ function mockUpdateDeferred(isService = true, version = '2.0.111'): { resolve: (
 type ModalProps = {
   isOpen: boolean
   onClose: () => void
-  versionInfo?: { current: string; latest: string } | null
+  versionInfo?: { current: string; latest: string; channel?: string } | null
+  channel?: string
 }
 
 // Track created roots so afterEach can unmount them, stopping the progress-dots
@@ -118,6 +119,7 @@ function renderModal(
         isOpen={props.isOpen ?? true}
         onClose={props.onClose ?? vi.fn()}
         versionInfo={props.versionInfo ?? VERSION_INFO}
+        channel={props.channel}
       />,
     )
     await drainMicrotasks()
@@ -471,5 +473,14 @@ describe('AutoUpdateModal — restart-after-update flow', () => {
 
     expect(localStorage.getItem('update_pending')).toBeNull()
     expect(localStorage.getItem('openfox_updated_to')).toBeNull()
+  })
+
+  it('renders pre-release warning and backup notice when channel is pre-release', async () => {
+    mockCheckService(false)
+    await renderModal({ channel: 'pre-release' })
+
+    expect(bodyText()).toContain('Pre-release channel')
+    expect(bodyText()).toContain('Warning: this branch may be unstable')
+    expect(bodyText()).toContain('A backup of your configuration and database will be created')
   })
 })

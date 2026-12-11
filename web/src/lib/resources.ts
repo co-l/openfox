@@ -547,6 +547,57 @@ export const settingResource = resource<string, [string]>({
   maxAgeMs: 60_000,
 })
 
+export interface BackupEntry {
+  id: string
+  timestamp: string
+  version: string
+  reason: string
+  channel?: string
+  files: string[]
+  totalSize: number
+}
+
+export interface BackupsData {
+  backups: BackupEntry[]
+}
+
+export async function fetchBackups(): Promise<BackupsData> {
+  const res = await authFetch('/api/backups')
+  if (!res.ok) throw new Error(`Failed to load backups (${res.status})`)
+  const data = (await res.json()) as Partial<BackupsData>
+  return { backups: data.backups ?? [] }
+}
+
+/** Backup list (single endpoint, no scope). Create/delete/restore write the
+ * refreshed list through so every subscriber converges without a manual reload. */
+export const backupsResource = resource<BackupsData, []>({
+  key: () => 'backups:list',
+  fetch: fetchBackups,
+})
+
+export async function createBackupNow(reason = 'manual', channel?: string): Promise<void> {
+  const res = await authFetch('/api/backups', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason, ...(channel ? { channel } : {}) }),
+  })
+  if (!res.ok) throw new Error(`Failed to create backup (${res.status})`)
+  await backupsResource.refresh()
+}
+
+export async function deleteBackupById(id: string): Promise<void> {
+  const res = await authFetch(`/api/backups/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  if (!res.ok) throw new Error(`Failed to delete backup (${res.status})`)
+  await backupsResource.refresh()
+}
+
+export async function restoreBackupById(id: string): Promise<{ requiresRestart: boolean }> {
+  const res = await authFetch(`/api/backups/${encodeURIComponent(id)}/restore`, { method: 'POST' })
+  if (!res.ok) throw new Error(`Failed to restore backup (${res.status})`)
+  const data = (await res.json()) as { requiresRestart?: boolean }
+  return { requiresRestart: data.requiresRestart ?? false }
+}
+
 /** Persist a setting: PUT, then write the server-confirmed value through so
  * all subscribers on the key converge immediately (no follow-up GET). */
 export async function setSetting(key: string, value: string): Promise<void> {
@@ -648,6 +699,7 @@ export const SETTINGS_KEYS = {
   PROXY_URL: 'network.proxyUrl',
   DEFAULT_AGENT: 'agent.defaultAgent',
   VSCODE_REMOTE_PREFIX: 'editor.vscodeRemotePrefix',
+  UPDATE_CHANNEL: 'update.channel',
 } as const
 
 export const DISPLAY_SETTINGS_KEYS = [

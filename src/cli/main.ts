@@ -24,9 +24,10 @@ Commands:
   provider remove  Remove a provider
   service          Manage the systemd service (install, start, stop, status, logs, uninstall)
   pwa              Manage the PWA installation (install, uninstall, launch, update, status)
+  backup           Manage configuration and database backups (list, create, restore, delete)
   mcp              Print a paste-ready MCP client config for this server (asks for the password if set)
   install          Install a persistent OpenFox launcher (use --check to inspect)
-  update           Update OpenFox to the latest version
+  update           Update OpenFox to the latest version (use --channel to specify stable, pre-release, or dev)
 
 Options:
   -p, --port <number>     Specify port (default: 10369 for prod, 10469 for dev)
@@ -49,9 +50,10 @@ Commandes :
   provider remove Supprimer un fournisseur
   service         Gérer le service systemd (install, start, stop, status, logs, uninstall)
   pwa             Gérer l’installation PWA (install, uninstall, launch, update, status)
+  backup          Gérer les sauvegardes de configuration et BDD (list, create, restore, delete)
   mcp             Afficher une configuration MCP prête à coller pour ce serveur (demande le mot de passe s’il est défini)
   install         Installer un lanceur OpenFox persistant (utiliser --check pour inspecter)
-  update          Mettre OpenFox à jour vers la dernière version
+  update          Mettre OpenFox à jour vers la dernière version (utiliser --channel pour spécifier stable, pre-release ou dev)
 
 Options :
   -p, --port <nombre>    Spécifier le port (défaut : 10369 pour prod, 10469 pour dev)
@@ -200,6 +202,7 @@ export async function runCli(options: { mode: Mode }): Promise<void> {
       service: { type: 'boolean' },
       follow: { type: 'boolean', short: 'f' },
       check: { type: 'boolean' },
+      channel: { type: 'string' },
     },
     allowPositionals: true,
     strict: true,
@@ -274,9 +277,18 @@ export async function runCli(options: { mode: Mode }): Promise<void> {
       }
       break
     }
+    case 'backup': {
+      const { runBackupCommand } = await import('./backup.js')
+      const [, subcommand, targetId] = positionals
+      const code = await runBackupCommand(mode, subcommand, targetId)
+      if (code !== 0) {
+        process.exit(code)
+      }
+      break
+    }
     case 'update': {
       const { runUpdate } = await import('./update.js')
-      const code = await runUpdate()
+      const code = await runUpdate({ channel: values.channel, mode })
       if (code !== 0) {
         process.exit(code)
       }

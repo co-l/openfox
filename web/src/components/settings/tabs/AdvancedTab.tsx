@@ -13,6 +13,8 @@ import { useConfig } from '../../../hooks/useConfig'
 import { useUpdateStore } from '../../../stores/update'
 import { AutoUpdateModal } from '../../AutoUpdateModal'
 import { ChangelogModal } from '../../ChangelogModal'
+import { BackupsSection } from '../BackupsSection'
+import { UpdateChannelSection } from '../UpdateChannelSection'
 import { useAgents } from '../../../hooks/useAgents'
 
 export function AdvancedTab({ onClose }: { onClose: () => void }) {
@@ -29,6 +31,7 @@ export function AdvancedTab({ onClose }: { onClose: () => void }) {
   const vscodeRemotePrefixSetting = useSetting(SETTINGS_KEYS.VSCODE_REMOTE_PREFIX).value
   const defaultAgentSetting = useSetting(SETTINGS_KEYS.DEFAULT_AGENT).value
   const showChangelogSetting = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_CHANGELOG_ON_UPDATE, 'true').value
+  const updateChannelSetting = useSetting(SETTINGS_KEYS.UPDATE_CHANNEL, 'stable').value
 
   const [localToggles, setLocalToggles] = useState({
     openInEditor: showOpenInEditor,
@@ -44,6 +47,8 @@ export function AdvancedTab({ onClose }: { onClose: () => void }) {
   const [vscodeRemotePrefix, setVscodeRemotePrefix] = useState('')
   const [defaultAgent, setDefaultAgent] = useState('')
   const [defaultAgentLoaded, setDefaultAgentLoaded] = useState(false)
+  const [updateChannel, setUpdateChannel] = useState(updateChannelSetting || 'stable')
+  const [pendingChannel, setPendingChannel] = useState<string | null>(null)
   const [proxyTestText, proxyTestError, proxyTestSuccess, testProxy] = useTestButton()
   const [showUpdateModal, setShowUpdateModal] = useState(false)
   const [showChangelogModal, setShowChangelogModal] = useState(false)
@@ -95,6 +100,26 @@ export function AdvancedTab({ onClose }: { onClose: () => void }) {
       setDefaultAgentLoaded(true)
     }
   }, [defaultAgentSetting])
+
+  useEffect(() => {
+    if (updateChannelSetting) {
+      setUpdateChannel(updateChannelSetting)
+    }
+  }, [updateChannelSetting])
+
+  const handleChannelSelect = (newChannel: string) => {
+    if (newChannel === updateChannel) return
+    setPendingChannel(newChannel)
+  }
+
+  const handleConfirmChannelChange = () => {
+    if (!pendingChannel) return
+    const channelToApply = pendingChannel
+    setPendingChannel(null)
+    setUpdateChannel(channelToApply)
+    void setSetting(SETTINGS_KEYS.UPDATE_CHANNEL, channelToApply)
+    void checkForUpdate(true, channelToApply)
+  }
 
   const handleRetryPatternsChange = useCallback((value: RetryPatternsValue) => {
     setRetryPatterns(value)
@@ -187,7 +212,7 @@ export function AdvancedTab({ onClose }: { onClose: () => void }) {
             variant="secondary"
             onClick={() => {
               setManuallyChecked(true)
-              checkForUpdate()
+              void checkForUpdate(true, updateChannel)
             }}
             disabled={updateStatus === 'checking'}
           >
@@ -212,8 +237,21 @@ export function AdvancedTab({ onClose }: { onClose: () => void }) {
             </button>
           )}
         </div>
+
+        <UpdateChannelSection
+          channel={updateChannel}
+          pendingChannel={pendingChannel}
+          onSelect={handleChannelSelect}
+          onConfirm={handleConfirmChannelChange}
+          onCancel={() => setPendingChannel(null)}
+        />
       </div>
-      <AutoUpdateModal isOpen={showUpdateModal} onClose={() => setShowUpdateModal(false)} versionInfo={versionInfo} />
+      <AutoUpdateModal
+        isOpen={showUpdateModal}
+        onClose={() => setShowUpdateModal(false)}
+        versionInfo={versionInfo}
+        channel={updateChannel}
+      />
       <div className="flex items-center justify-between pt-2">
         <button onClick={() => setShowChangelogModal(true)} className="text-sm text-accent-primary hover:underline">
           {t({ en: 'View Changelog →', fr: 'Voir le journal →' })}
@@ -232,6 +270,8 @@ export function AdvancedTab({ onClose }: { onClose: () => void }) {
         </label>
       </div>
       <ChangelogModal isOpen={showChangelogModal} onClose={() => setShowChangelogModal(false)} />
+      <hr className="border-border" />
+      <BackupsSection channel={updateChannel} />
       <hr className="border-border" />
       <div>
         <h3 className="text-sm font-medium text-text-primary mb-1">

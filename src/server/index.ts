@@ -9,7 +9,7 @@ import { createServer as createViteServer, type ViteDevServer } from 'vite'
 import type { Config, ModelConfig, ProviderBackend } from '../shared/types.js'
 import type { ServerHandle } from './context.js'
 import type { VisionBackend } from './llm/vision-fallback.js'
-import { initDatabase } from './db/index.js'
+import { initDatabase, getDatabase } from './db/index.js'
 import { getProject, deleteProject } from './db/projects.js'
 import { initEventStore, getEventStore, combineEventsWithSnapshot } from './events/index.js'
 import { buildMessagesFromStoredEvents } from './events/folding.js'
@@ -60,6 +60,7 @@ import { WorkspaceInUseError } from './utils/errors.js'
 import { createDirectoryRoutes } from './routes/directories.js'
 import { createFileSearchRoutes } from './routes/file-search.js'
 import { createAutoUpdateRoutes } from './routes/auto-update.js'
+import { createBackupRoutes } from './routes/backups.js'
 import { createProviderAuthRoutes } from './routes/provider-auth.js'
 import { devServerManager } from './dev-server/manager.js'
 import { getGlobalConfigDir } from '../cli/paths.js'
@@ -110,6 +111,20 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
 
   // Load auth config
   await loadServerAuthConfig()
+
+  // Apply a database restore requested by a previous run. Must happen before
+  // the connection is opened, so the swap never races a live SQLite handle.
+  try {
+    const { applyPendingRestore } = await import('./backup/index.js')
+    const pending = await applyPendingRestore(config.mode)
+    if (pending.applied) {
+      logger.info('Applied pending database restore', { backupId: pending.backupId })
+    }
+  } catch (err) {
+    logger.warn('Failed to apply pending database restore', {
+      error: err instanceof Error ? err.message : String(err),
+    })
+  }
 
   // Initialize database
   const db = initDatabase(config)
@@ -3438,6 +3453,40 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
         const token = req.headers['x-session-token'] as string
         if (!token) return false
         return Boolean(await isValidToken(token))
+      },
+      mode: config.mode,
+      databasePath: config.database.path,
+      configPath: config.globalConfigPath,
+      getDb: () => {
+        try {
+          return getDatabase()
+        } catch {
+          return null
+        }
+      },
+    }),
+  )
+  app.use(
+    '/api/backups',
+    createBackupRoutes({
+      requireAuth: async (req) => {
+        const authConfig = getAuthConfig()
+        if (authConfig?.strategy !== 'network' || !authConfig?.encryptedPassword) {
+          return true
+        }
+        const token = req.headers['x-session-token'] as string
+        if (!token) return false
+        return Boolean(await isValidToken(token))
+      },
+      mode: config.mode,
+      databasePath: config.database.path,
+      configPath: config.globalConfigPath,
+      getDb: () => {
+        try {
+          return getDatabase()
+        } catch {
+          return null
+        }
       },
     }),
   )
