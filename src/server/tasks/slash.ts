@@ -13,6 +13,7 @@
 
 import { loadAllCommands, findCommandById } from '../commands/registry.js'
 import { loadAllWorkflows, findWorkflowById } from '../workflows/registry.js'
+import { isParameterSatisfied, withParameterDefaults } from '../../shared/workflow-params.js'
 
 export interface SlashInvocation {
   id: string
@@ -119,9 +120,10 @@ export async function resolveSlashLaunch(
   const workflows = await loadAllWorkflows(configDir, projectDir)
   const workflow = findWorkflowById(invocation.id, workflows)
   if (workflow) {
-    const params = workflowParamsFromArgs(workflow.metadata.parameters, invocation.args)
-    const required = (workflow.metadata.parameters ?? []).filter((p) => p.required).map((p) => p.id)
-    const missingRequired = required.filter((id) => !(id in params))
+    const parameters = workflow.metadata.parameters ?? []
+    const positional = workflowParamsFromArgs(parameters, invocation.args)
+    const params = withParameterDefaults(parameters, positional)
+    const missingRequired = parameters.filter((p) => !isParameterSatisfied(p, params[p.id]))
     if (missingRequired.length > 0) {
       // The workflow can't start without them — degrade to the raw prompt so a
       // seeded session never wedges on a workflow that won't boot.

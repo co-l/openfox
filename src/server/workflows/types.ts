@@ -37,6 +37,8 @@ export interface WorkflowDefinition {
   steps: WorkflowStep[]
   /** Condition that must be met before the workflow starts (default: always) */
   startCondition?: TransitionCondition
+  /** Manually saved positions of the terminal nodes in the flow diagram. */
+  terminalPositions?: { start?: { x: number; y: number }; done?: { x: number; y: number } }
 }
 
 // ============================================================================
@@ -55,6 +57,10 @@ interface StepBase {
   id: string
   /** Display name */
   name: string
+  /** Optional short description shown under the name in the flow diagram */
+  description?: string
+  /** Manually saved card position in the flow diagram (canvas units). */
+  position?: { x: number; y: number }
   /** Maps to SessionPhase for UI display ("build", "verification", etc.) */
   phase: string
   /** Evaluated in order; first match wins */
@@ -94,6 +100,12 @@ export interface ShellStep extends StepBase {
   type: 'shell'
   /** Shell command to run. Supports template variables: {{workdir}}, etc. */
   command: string
+  /**
+   * ID of a stored script (`scripts/<id>.script.md`) to run instead of an
+   * inline command. When set, it wins over `command` and the script's command
+   * is executed with this step's timeout / successExitCodes.
+   */
+  scriptId?: string
   /** Timeout in milliseconds (default 60000) */
   timeout?: number
   /** Which exit codes count as success (default [0]) */
@@ -122,6 +134,8 @@ export interface ShellChildStep {
   type: 'shell'
   /** Shell command to run. Supports template variables (pre-run context). */
   command: string
+  /** ID of a stored script to run instead of an inline command (wins over `command`). */
+  scriptId?: string
   /** Timeout in milliseconds (default 60000) */
   timeout?: number
   /** Which exit codes count as success (default [0]) */

@@ -45,12 +45,21 @@ export type PauseState = 'none' | 'pending' | 'paused' | 'resuming'
 // Workflow Types
 // ============================================================================
 
+/** Widget rendered when a workflow parameter is collected at launch. */
+export type WorkflowParameterType = 'text' | 'textarea' | 'number' | 'boolean' | 'select'
+
 export interface WorkflowParameter {
   id: string
   label: string
   description?: string
   position?: number
   required?: boolean
+  /** Input widget used at launch (default: 'text'). */
+  type?: WorkflowParameterType
+  /** Pre-filled value at launch. Booleans use 'true'/'false'. */
+  defaultValue?: string
+  /** Allowed values for type 'select' (the first one is the default when none is set). */
+  options?: string[]
 }
 
 /** Where a workflow definition lives: bundled defaults, global config, or the project's .openfox/. */

@@ -9,6 +9,7 @@ export interface McpServerPatch {
   url?: string
   headers?: Record<string, string>
   oauth?: boolean
+  oauthClientName?: string
   timeout?: number
   disabled?: boolean
 }
@@ -39,6 +40,12 @@ export function buildUpdatedServerConfig(
   const mergedHeaders =
     patch.headers !== undefined ? patch.headers : transportChanged ? undefined : existing.config.headers
   const mergedOauth = patch.oauth !== undefined ? patch.oauth : transportChanged ? undefined : existing.config.oauth
+  const mergedOauthClientName =
+    patch.oauthClientName !== undefined
+      ? patch.oauthClientName
+      : transportChanged
+        ? undefined
+        : existing.config.oauthClientName
   const mergedTimeout = patch.timeout !== undefined ? patch.timeout : existing.config.timeout
   const mergedDisabled = patch.disabled !== undefined ? patch.disabled : existing.config.disabled
 
@@ -61,6 +68,7 @@ export function buildUpdatedServerConfig(
     ...(mergedUrl ? { url: mergedUrl } : {}),
     ...(mergedHeaders && Object.keys(mergedHeaders).length > 0 ? { headers: mergedHeaders } : {}),
     ...(mergedOauth ? { oauth: mergedOauth } : {}),
+    ...(mergedOauthClientName?.trim() ? { oauthClientName: mergedOauthClientName.trim() } : {}),
     ...(mergedTimeout !== undefined ? { timeout: mergedTimeout } : {}),
     ...(mergedDisabled !== undefined ? { disabled: mergedDisabled } : {}),
     ...(persistedCfg?.disabledTools && persistedCfg.disabledTools.length > 0

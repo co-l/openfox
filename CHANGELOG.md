@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.0.162 - 2026-12-12
+
+### Features
+
+- **Scripts** — register reusable scripts with typed inputs, run them from the more-menu, and get the output echoed into the conversation.
+- **Typed workflow parameters** — declare text, number, boolean and select parameters on a workflow and fill them in before launching a run.
+- **Pannable workflow canvas** — drag the empty canvas with the left button to navigate large flows, zoom with the wheel, and drag cards, Start/Done pills or edges to reposition them.
+- **Multi-select cards** — Cmd/Ctrl/Shift-click cards and move them together, with magnetic snapping and alignment guides.
+
+### Enhancements
+
+- **Auto-growing textareas** — description and prompt fields now expand with their content instead of scrolling.
+- **Auto layout button** — reset every manually dragged card back to the computed layout in one click.
+- **Proxy auto-detection** — optionally fall back to a direct connection when the proxy is not running.
+- **MCP OAuth client name** — choose the name announced when registering with an OAuth-protected server.
+
+### Bug Fixes
+
+- **Workflow canvas can be navigated again** — dragging the empty canvas with the left button pans the view instead of doing nothing.
+
 ## 2.0.161 - 2026-10-05
 
 ### Features

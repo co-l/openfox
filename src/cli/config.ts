@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
-import { readFile, writeFile, mkdir, access } from 'node:fs/promises'
+import { readFile, writeFile, mkdir, access, rename, rm } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { Mode } from './main.js'
 import { getGlobalConfigPath } from './paths.js'
@@ -264,6 +264,28 @@ export function resolveVisionFallback(
   return undefined
 }
 
+/** Monotonic counter so two saves in the same millisecond never target the same temp path. */
+let writeSequence = 0
+
+/**
+ * Write a file so a concurrent reader either sees the previous document or the new one, never a
+ * truncated mix.
+ *
+ * `writeFile` truncates then streams, which is exactly the window that produced a JSON file with two
+ * concatenated documents when two OpenFox processes wrote the config at the same time. Writing to a
+ * sibling temp file and renaming is atomic on POSIX: the name is swapped in one step.
+ */
+async function writeFileAtomically(path: string, content: string): Promise<void> {
+  const tempPath = `${path}.${process.pid}.${writeSequence++}.tmp`
+  try {
+    await writeFile(tempPath, content)
+    await rename(tempPath, path)
+  } catch (error) {
+    await rm(tempPath, { force: true })
+    throw error
+  }
+}
+
 export async function saveGlobalConfig(
   mode: Mode,
   config: Partial<GlobalConfig>,
@@ -288,7 +310,7 @@ export async function saveGlobalConfig(
     ...(config.defaultAgent !== undefined ? { defaultAgent: config.defaultAgent } : {}),
   }
   await mkdir(dirname(configPath), { recursive: true })
-  await writeFile(configPath, JSON.stringify(fullConfig, null, 2))
+  await writeFileAtomically(configPath, JSON.stringify(fullConfig, null, 2))
 }
 
 // ============================================================================

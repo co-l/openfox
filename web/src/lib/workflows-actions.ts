@@ -35,6 +35,8 @@ export interface ParallelChildStep {
   subAgentType?: string
   prompt?: string
   command?: string
+  /** Stored script id to run instead of an inline command. */
+  scriptId?: string
   timeout?: number
   successExitCodes?: number[]
 }
@@ -42,6 +44,10 @@ export interface ParallelChildStep {
 export interface WorkflowStep {
   id: string
   name: string
+  /** Optional short description shown under the name in the flow diagram */
+  description?: string
+  /** Manually saved card position in the flow diagram (canvas units). */
+  position?: { x: number; y: number }
   type: 'agent' | 'sub_agent' | 'shell' | 'user' | 'parallel'
   phase: string
   transitions: Array<{ when: WorkflowCondition; goto: string; subGroup?: string }>
@@ -50,6 +56,8 @@ export interface WorkflowStep {
   prompt?: string
   nudgePrompt?: string
   command?: string
+  /** Stored script id to run instead of an inline command. */
+  scriptId?: string
   timeout?: number
   successExitCodes?: number[]
   subGroup?: string
@@ -70,6 +78,8 @@ export interface WorkflowFull {
   settings: { maxIterations: number }
   steps: WorkflowStep[]
   startCondition?: WorkflowCondition
+  /** Manually saved positions of the Start / Done terminal nodes. */
+  terminalPositions?: { start?: { x: number; y: number }; done?: { x: number; y: number } }
 }
 
 export interface TemplateVariable {

@@ -16,6 +16,11 @@ export interface McpServerConfig {
   headers?: Record<string, string>
   /** Authorize against the server with OAuth instead of a static credential. HTTP transport only. */
   oauth?: boolean
+  /**
+   * Name announced during dynamic client registration. Overrides the default `OpenFox` for servers
+   * that allowlist client names (Figma accepts only a handful) and reject everything else.
+   */
+  oauthClientName?: string
   disabledTools?: string[]
   cachedTools?: CachedToolInfo[]
   timeout?: number

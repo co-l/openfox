@@ -125,6 +125,69 @@ describe('runOrchestrator', () => {
     expect(result.iterations).toBe(1)
   })
 
+  describe('parameter defaults', () => {
+    const workflowWith = (parameters: unknown[]) => ({
+      metadata: { id: 'default', name: 'Default', description: '', version: '1', parameters },
+      entryStep: 'build',
+      settings: { maxIterations: 50 },
+      steps: [{ id: 'build', name: 'Build', type: 'agent' as const, phase: 'build', transitions: [] }],
+    })
+
+    it('injects declared defaults into the executor params', async () => {
+      const workflow = workflowWith([{ id: 'branch', label: 'Branch', defaultValue: 'main' }])
+      vi.mocked(loadAllWorkflows).mockResolvedValue([workflow] as never)
+      vi.mocked(findWorkflowById).mockReturnValue(workflow as never)
+
+      await runOrchestrator(mockOptions)
+
+      expect(executeWorkflow).toHaveBeenCalledWith(
+        workflow,
+        expect.objectContaining({ params: { branch: 'main' } }),
+        undefined,
+      )
+    })
+
+    it('lets supplied values override defaults', async () => {
+      const workflow = workflowWith([{ id: 'branch', label: 'Branch', defaultValue: 'main' }])
+      vi.mocked(loadAllWorkflows).mockResolvedValue([workflow] as never)
+      vi.mocked(findWorkflowById).mockReturnValue(workflow as never)
+
+      await runOrchestrator({ ...mockOptions, params: { branch: 'dev' } })
+
+      expect(executeWorkflow).toHaveBeenCalledWith(
+        workflow,
+        expect.objectContaining({ params: { branch: 'dev' } }),
+        undefined,
+      )
+    })
+
+    it('satisfies a required parameter through its default', async () => {
+      const workflow = workflowWith([{ id: 'branch', label: 'Branch', required: true, defaultValue: 'main' }])
+      vi.mocked(loadAllWorkflows).mockResolvedValue([workflow] as never)
+      vi.mocked(findWorkflowById).mockReturnValue(workflow as never)
+
+      await expect(runOrchestrator(mockOptions)).resolves.toBeDefined()
+    })
+
+    it('still rejects a required parameter with no value and no default', async () => {
+      const workflow = workflowWith([{ id: 'branch', label: 'Branch', required: true }])
+      vi.mocked(loadAllWorkflows).mockResolvedValue([workflow] as never)
+      vi.mocked(findWorkflowById).mockReturnValue(workflow as never)
+
+      await expect(runOrchestrator(mockOptions)).rejects.toThrow('Missing required parameter: Branch')
+    })
+
+    it('rejects a required parameter passed as an empty string', async () => {
+      const workflow = workflowWith([{ id: 'branch', label: 'Branch', required: true }])
+      vi.mocked(loadAllWorkflows).mockResolvedValue([workflow] as never)
+      vi.mocked(findWorkflowById).mockReturnValue(workflow as never)
+
+      await expect(runOrchestrator({ ...mockOptions, params: { branch: '' } })).rejects.toThrow(
+        'Missing required parameter: Branch',
+      )
+    })
+  })
+
   it('should prefer options.workflowId over runtime config', async () => {
     vi.mocked(getRuntimeConfig).mockReturnValue({
       activeWorkflowId: 'config-wf',

@@ -197,6 +197,26 @@ describe('resolveSlashLaunch (filesystem-backed)', () => {
     expect(await resolveSlashLaunch(configDir, undefined, '/reqwf')).toBeNull()
   })
 
+  it('accepts a required param satisfied by its declared default', async () => {
+    await writeFile(
+      join(configDir, 'workflows', 'defwf.workflow.json'),
+      JSON.stringify(
+        fixtureWorkflow('defwf', [{ id: 'branch', position: 0, required: true, defaultValue: 'main' }] as never),
+      ),
+    )
+    const resolved = await resolveSlashLaunch(configDir, undefined, '/defwf')
+    expect(resolved).toMatchObject({ kind: 'workflow', workflowId: 'defwf', params: { branch: 'main' } })
+  })
+
+  it('keeps positional args over declared defaults', async () => {
+    await writeFile(
+      join(configDir, 'workflows', 'defwf.workflow.json'),
+      JSON.stringify(fixtureWorkflow('defwf', [{ id: 'branch', position: 0, defaultValue: 'main' }] as never)),
+    )
+    const resolved = await resolveSlashLaunch(configDir, undefined, '/defwf develop')
+    expect(resolved).toMatchObject({ params: { branch: 'develop' } })
+  })
+
   it('resolves a bundled default workflow', async () => {
     const resolved = await resolveSlashLaunch(configDir, undefined, '/default')
     expect(resolved?.kind).toBe('workflow')

@@ -15,6 +15,7 @@ import { commandResource, readAllWorkflows } from '../../lib/resources'
 import { focusChatTextarea } from '../../lib/focusChatTextarea'
 import { CommandsModal } from '../settings/CommandsModal'
 import { WorkflowsModal } from '../settings/WorkflowsModal'
+import { ScriptsModal } from '../settings/ScriptsModal'
 import { QuickActionModal } from '../QuickActionModal'
 import { MessageSearchModal } from './MessageSearchModal'
 import { ChatInput } from './ChatInput'
@@ -66,6 +67,7 @@ export function PlanPanel({
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [showCommandsModal, setShowCommandsModal] = useState(false)
   const [showWorkflowsModal, setShowWorkflowsModal] = useState(false)
+  const [showScriptsModal, setShowScriptsModal] = useState(false)
   const [showQuickAction, setShowQuickAction] = useState(false)
   const [showMessageSearch, setShowMessageSearch] = useState(false)
   const [turnStatsModal, setTurnStatsModal] = useState<TurnStats | null>(null)
@@ -239,7 +241,12 @@ export function PlanPanel({
     if (!isFocusedPane) return
     const handleEscape = (e: KeyboardEvent) => {
       const popupOpen =
-        showQuickAction || showCommandsModal || showWorkflowsModal || showMessageSearch || turnStatsModal
+        showQuickAction ||
+        showCommandsModal ||
+        showWorkflowsModal ||
+        showScriptsModal ||
+        showMessageSearch ||
+        turnStatsModal
       if (e.key === 'Escape' && isRunning && !popupOpen && targetSessionId) {
         stopGeneration(targetSessionId)
       }
@@ -381,6 +388,7 @@ export function PlanPanel({
           onOpenMessageSearch={() => setShowMessageSearch(true)}
           onOpenCommandsModal={() => setShowCommandsModal(true)}
           onOpenWorkflowsModal={() => setShowWorkflowsModal(true)}
+          onOpenScriptsModal={() => setShowScriptsModal(true)}
           onSelectWorkflow={handleSelectWorkflow}
           onSelectWorkflowWithSubGroup={handleSelectWorkflowWithSubGroup}
           onSendCommand={handleSendCommand}
@@ -395,6 +403,12 @@ export function PlanPanel({
           isOpen={showWorkflowsModal}
           onClose={() => setShowWorkflowsModal(false)}
           projectDir={session?.workdir}
+        />
+        <ScriptsModal
+          isOpen={showScriptsModal}
+          onClose={() => setShowScriptsModal(false)}
+          projectDir={session?.workdir}
+          sessionId={session?.id}
         />
         <QuickActionModal
           isOpen={showQuickAction}

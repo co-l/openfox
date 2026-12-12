@@ -28,6 +28,7 @@ export function AdvancedTab({ onClose }: { onClose: () => void }) {
   const parallelSubAgents = useSetting(SETTINGS_KEYS.AGENT_ALLOW_PARALLEL_SUB_AGENTS).value === 'true'
   const retryPatternsSetting = useSetting(SETTINGS_KEYS.RETRY_PATTERNS).value
   const proxyUrlSetting = useSetting(SETTINGS_KEYS.PROXY_URL).value
+  const proxyAutoDetectSetting = useSetting(SETTINGS_KEYS.PROXY_AUTO_DETECT).value
   const vscodeRemotePrefixSetting = useSetting(SETTINGS_KEYS.VSCODE_REMOTE_PREFIX).value
   const defaultAgentSetting = useSetting(SETTINGS_KEYS.DEFAULT_AGENT).value
   const showChangelogSetting = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_CHANGELOG_ON_UPDATE, 'true').value
@@ -44,6 +45,7 @@ export function AdvancedTab({ onClose }: { onClose: () => void }) {
 
   const [retryPatterns, setRetryPatterns] = useState<RetryPatternsValue>({ patterns: [], maxRetriesPerTurn: 10 })
   const [proxyUrl, setProxyUrl] = useState('')
+  const [proxyAutoDetect, setProxyAutoDetect] = useState(proxyAutoDetectSetting === 'true')
   const [vscodeRemotePrefix, setVscodeRemotePrefix] = useState('')
   const [defaultAgent, setDefaultAgent] = useState('')
   const [defaultAgentLoaded, setDefaultAgentLoaded] = useState(false)
@@ -91,6 +93,10 @@ export function AdvancedTab({ onClose }: { onClose: () => void }) {
   }, [proxyUrlSetting])
 
   useEffect(() => {
+    setProxyAutoDetect(proxyAutoDetectSetting === 'true')
+  }, [proxyAutoDetectSetting])
+
+  useEffect(() => {
     setVscodeRemotePrefix(vscodeRemotePrefixSetting)
   }, [vscodeRemotePrefixSetting])
 
@@ -130,6 +136,12 @@ export function AdvancedTab({ onClose }: { onClose: () => void }) {
   const handleProxyUrlChange = (value: string) => {
     setProxyUrl(value)
     void setSetting(SETTINGS_KEYS.PROXY_URL, value)
+  }
+
+  const handleToggleProxyAutoDetect = () => {
+    const next = !proxyAutoDetect
+    setProxyAutoDetect(next)
+    void setSetting(SETTINGS_KEYS.PROXY_AUTO_DETECT, next ? 'true' : 'false')
   }
 
   const handleVscodeRemotePrefixChange = (value: string) => {
@@ -409,6 +421,22 @@ export function AdvancedTab({ onClose }: { onClose: () => void }) {
             </Button>
           </div>
           {proxyTestError && <p className="text-xs text-red-500 mt-1">{proxyTestError}</p>}
+          <label className="flex items-start justify-between gap-3 cursor-pointer mt-2">
+            <div className="flex-1 min-w-0">
+              <div className="text-xs text-text-secondary">
+                {t({ en: 'Auto-detect proxy availability', fr: 'Détecter automatiquement la disponibilité du proxy' })}
+              </div>
+              <div className="text-xs text-text-muted mt-0.5">
+                {t({
+                  en: 'Check that the proxy is running before using it, and go direct when it is not. Useful when the same machine is used with and without the proxy.',
+                  fr: 'Vérifie que le proxy est démarré avant de l’utiliser, et passe en connexion directe sinon. Utile quand la même machine est utilisée avec et sans le proxy.',
+                })}
+              </div>
+            </div>
+            <div className="flex-shrink-0">
+              <Toggle enabled={proxyAutoDetect} onClick={handleToggleProxyAutoDetect} />
+            </div>
+          </label>
           <p className="text-xs text-text-muted mt-1">
             {t({
               en: 'Proxy server all OpenFox network requests (AI, model fetching, web search, terminal). Leave empty for direct connection.',

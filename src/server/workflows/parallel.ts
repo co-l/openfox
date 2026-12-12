@@ -18,6 +18,9 @@ import { executeSubAgent } from '../sub-agents/manager.js'
 import { loadAllAgentsDefault, findAgentById } from '../agents/registry.js'
 import { getToolRegistryForAgent } from '../tools/index.js'
 import { executeShellCommand } from './shell.js'
+import { loadAllScripts, findScriptById } from '../scripts/registry.js'
+import { getGlobalConfigDir } from '../../cli/paths.js'
+import { getRuntimeConfig } from '../runtime-config.js'
 import { serverT } from '../i18n.js'
 import { logger } from '../utils/logger.js'
 import { resolveTemplate, type TemplateContext } from './template.js'
@@ -128,6 +131,30 @@ function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.message === 'Aborted'
 }
 
+/**
+ * Resolve the command a shell step/child should run. When `scriptId` is set it
+ * points at a stored script (`{configDir}/scripts` or `{projectRoot}/.openfox/scripts`),
+ * whose command body is used verbatim; an unknown id yields an error outcome
+ * instead of silently running nothing.
+ */
+export async function resolveScriptCommand(
+  step: { command?: string; scriptId?: string },
+  sessionManager: SessionManager,
+  sessionId: string,
+): Promise<{ command: string } | { command?: undefined; error: string }> {
+  if (!step.scriptId) {
+    return step.command === undefined ? { command: undefined, error: 'Missing command' } : { command: step.command }
+  }
+  const projectDir = sessionManager.getProjectWorkdir(sessionId)
+  const configDir = getGlobalConfigDir(getRuntimeConfig().mode ?? 'production')
+  const scripts = await loadAllScripts(configDir, projectDir)
+  const script = findScriptById(step.scriptId, scripts)
+  if (!script) {
+    return { error: `Unknown script "${step.scriptId}"` }
+  }
+  return { command: script.command }
+}
+
 function failureOutcome(id: string, error: unknown): ChildOutcome {
   const message = error instanceof Error ? error.message : String(error)
   logger.warn('Workflow child step failed', { child: id, error: message })
@@ -202,11 +229,16 @@ export async function runSubAgentChild(child: SubAgentChildStep, deps: RunChildD
  */
 export async function runShellChild(child: ShellChildStep, deps: RunChildDeps): Promise<ChildOutcome> {
   const { sessionManager, sessionId, ctx, label, signal, onMessage, eventStore, windowOptions } = deps
-  if (child.command === undefined) {
-    logger.warn('Shell child has no command', { child: child.id })
-    return { id: child.id, result: 'error', output: { error: 'Missing command' } }
+  const scripted = await resolveScriptCommand(child, sessionManager, sessionId)
+  if (scripted.command === undefined) {
+    if (child.scriptId) {
+      logger.warn('Shell child references an unknown script', { child: child.id, scriptId: child.scriptId })
+    } else {
+      logger.warn('Shell child has no command', { child: child.id })
+    }
+    return { id: child.id, result: 'error', output: { error: scripted.error } }
   }
-  const command = resolveTemplate(child.command, ctx)
+  const command = resolveTemplate(scripted.command, ctx)
   const timeout = child.timeout ?? 60_000
   const successCodes = child.successExitCodes ?? [0]
 

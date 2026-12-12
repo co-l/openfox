@@ -1,3 +1,4 @@
+import { AutoTextarea } from './AutoTextarea'
 import { useT } from '../../../hooks/useT'
 const inputClass =
   'w-full px-2 py-1.5 bg-bg-tertiary border border-border rounded text-sm focus:outline-none focus:ring-1 focus:ring-accent-primary'
@@ -47,12 +48,13 @@ export function WorkflowFormFields({
       </div>
       <div className="flex-1 min-w-[140px]">
         <label className={labelClass}>{t({ en: 'Description', fr: 'Description' })}</label>
-        <input
+        <AutoTextarea
           value={formDescription}
           onChange={(e) => !isReadOnly && onDescriptionChange(e.target.value)}
           readOnly={isReadOnly}
+          rows={1}
           placeholder={t({ en: 'What does this workflow do?', fr: 'Que fait ce workflow ?' })}
-          className={`${inputClass} ${isReadOnly ? 'opacity-50' : ''}`}
+          className={`${inputClass} resize-none text-xs ${isReadOnly ? 'opacity-50' : ''}`}
         />
       </div>
       <div className="w-20">

@@ -35,10 +35,11 @@ export function AutoPromptCard({ message }: AutoPromptCardProps) {
     workspace: `${metadata?.workspaceName ?? ''} · ${metadata?.branchName ?? ''}`,
     branch: `🌿 ${metadata?.branchName ?? ''}`,
     task: `🗂 ${t({ en: 'task', fr: 'tâche' })}`,
+    script: t({ en: 'script', fr: 'script' }),
   }
   const label = typeLabels[metaType] ?? t({ en: 'injected', fr: 'injecté' })
 
-  const showContentDirectly = metaType === 'workflow' || metaType === 'subagent'
+  const showContentDirectly = metaType === 'workflow' || metaType === 'subagent' || metaType === 'script'
 
   return (
     <>

@@ -18,6 +18,7 @@ import type { PluginSettingScope } from '@shared/plugin.js'
 import type { AgentInfo } from './agents-actions'
 import type { AgentFull } from './agents-actions'
 import type { CommandInfo, CommandFull } from './commands-actions'
+import type { ScriptInfo, ScriptFull } from './scripts-actions'
 import type { WorkflowInfo, WorkflowFull, TemplateVariable } from './workflows-actions'
 import type { SkillInfo, SkillFull, SelectedSkillDirectory } from './skills-actions'
 import type { Provider, PlatformInfo, LlmStatus, Backend } from '../stores/config'
@@ -120,6 +121,46 @@ export async function fetchCommandDefault(commandId: string): Promise<CommandFul
 export const commandDefaultResource = resource<CommandFull | null, [string]>({
   key: (commandId) => `command-default:${commandId}`,
   fetch: fetchCommandDefault,
+})
+
+export interface ScriptsData {
+  defaults: ScriptInfo[]
+  userItems: ScriptInfo[]
+  projectItems: ScriptInfo[]
+}
+
+export async function fetchScripts(workdir?: string): Promise<ScriptsData> {
+  const res = await authFetch(scopedUrl('/api/scripts', workdir))
+  if (!res.ok) throw new Error(`Failed to load scripts (${res.status})`)
+  const data = (await res.json()) as Partial<ScriptsData>
+  return {
+    defaults: data.defaults ?? [],
+    userItems: data.userItems ?? [],
+    projectItems: data.projectItems ?? [],
+  }
+}
+
+export const scriptsResource = resource<ScriptsData, [string?]>({
+  key: (workdir) => `scripts:${workdir ?? ''}`,
+  fetch: fetchScripts,
+  maxAgeMs: 60_000,
+})
+
+/** Synchronous cache read for non-hook call sites (event handlers, getState-style reads). */
+export function readScripts(workdir?: string): ScriptsData | undefined {
+  return snapshot<ScriptsData>(scriptsResource.keyOf(workdir)).data
+}
+
+export async function fetchScript(scriptId: string, workdir?: string): Promise<ScriptFull | null> {
+  const res = await authFetch(scopedUrl(`/api/scripts/${scriptId}`, workdir))
+  if (!res.ok) return null
+  return (await res.json()) as ScriptFull
+}
+
+/** Single-entity script detail, keyed by id + workdir; invalidated on edit. */
+export const scriptResource = resource<ScriptFull | null, [string, string?]>({
+  key: (scriptId, workdir) => `script:${scriptId}:${workdir ?? ''}`,
+  fetch: fetchScript,
 })
 
 export interface WorkflowsData {
@@ -305,6 +346,7 @@ export interface McpServerInfo {
     url?: string
     headers?: Record<string, string>
     oauth?: boolean
+    oauthClientName?: string
     timeout?: number
     disabled?: boolean
   }
@@ -697,6 +739,7 @@ export const SETTINGS_KEYS = {
   CONFIRM_ON_WORKSPACE_ACTIONS: 'tools.confirmOnWorkspaceActions',
   FEATURES_PER_SESSION_MCP: 'features.perSessionMcp',
   PROXY_URL: 'network.proxyUrl',
+  PROXY_AUTO_DETECT: 'network.proxyAutoDetect',
   DEFAULT_AGENT: 'agent.defaultAgent',
   VSCODE_REMOTE_PREFIX: 'editor.vscodeRemotePrefix',
   UPDATE_CHANNEL: 'update.channel',
@@ -961,6 +1004,7 @@ export const ITEM_RESOURCE_PREFIXES: Record<string, string> = {
   commands: 'commands:',
   skills: 'skills:',
   workflows: 'workflows:',
+  scripts: 'scripts:',
   mcpServers: 'mcp:servers',
 }
 

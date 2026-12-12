@@ -33,7 +33,9 @@ import {
 import { FlowDiagram } from './workflows/FlowDiagram'
 import { WorkflowFormFields } from './workflows/WorkflowFormFields'
 import { WorkflowListSection } from './workflows/WorkflowListItem'
+import { ParameterEditor } from './workflows/ParameterEditor'
 import { StepPanel } from './workflows/StepPanel'
+import { scriptsResource } from '../../lib/resources'
 import { TransitionPanel } from './workflows/TransitionPanel'
 import { CONDITION_LABELS, CONDITION_TYPES, resolveAgent } from './workflows/layout'
 import type { WorkflowScope } from '@shared/types.js'
@@ -74,6 +76,11 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
   const defaults = workflowsData?.defaults ?? []
   const userItems = workflowsData?.userItems ?? []
   const projectItems = workflowsData?.projectItems ?? []
+  const { data: scriptsData } = useResource(scriptsResource, projectDir)
+  const scripts = useMemo(
+    () => (scriptsData ? [...scriptsData.defaults, ...scriptsData.userItems, ...scriptsData.projectItems] : []),
+    [scriptsData],
+  )
   const { data: templateVariablesData } = useResource(templateVariablesResource)
   const templateVariables = templateVariablesData?.variables ?? []
 
@@ -97,6 +104,10 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
   const [formMaxIterations, setFormMaxIterations] = useState(50)
 
   const [formSteps, setFormSteps] = useState<WorkflowStep[]>(DEFAULT_STEPS)
+  const [formTerminalPositions, setFormTerminalPositions] = useState<{
+    start?: { x: number; y: number }
+    done?: { x: number; y: number }
+  }>({})
   const [formStartCondition, setFormStartCondition] = useState<WorkflowCondition>({ type: 'always' })
   const [formParameters, setFormParameters] = useState<WorkflowParameter[]>([])
   const [formDestination, setFormDestination] = useState<'project' | 'user'>('user')
@@ -156,6 +167,7 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
       settings: { maxIterations: number }
       steps: import('../../lib/workflows-actions').WorkflowStep[]
       startCondition?: WorkflowCondition
+      terminalPositions?: { start?: { x: number; y: number }; done?: { x: number; y: number } }
     },
     extra?: Partial<{ editingId: string | null; isReadOnly: boolean; selectedNodeKey: null; selectedEdgeKey: null }>,
   ) => {
@@ -167,6 +179,7 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
     setFormEntryStep(workflow.entryStep)
     setFormMaxIterations(workflow.settings.maxIterations)
     setFormSteps(workflow.steps)
+    setFormTerminalPositions(workflow.terminalPositions ?? {})
     setFormStartCondition(workflow.startCondition ?? { type: 'always' })
     setFormParameters(workflow.metadata.parameters ?? [])
     setFormError('')
@@ -231,6 +244,9 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
       settings: { maxIterations: formMaxIterations },
       steps: formSteps,
       startCondition: formStartCondition,
+      ...(formTerminalPositions.start || formTerminalPositions.done
+        ? { terminalPositions: formTerminalPositions }
+        : {}),
     }
     const result = editingId
       ? await updateWorkflow(editingId, workflow, projectDir, editingScope)
@@ -267,6 +283,16 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
     if (!editingId) setFormId(toSlug(name))
   }
 
+  const moveParameter = (index: number, direction: -1 | 1) => {
+    const target = index + direction
+    if (target < 0 || target >= formParameters.length) return
+    const next = formParameters.map((p, idx) => ({ ...p, position: idx }))
+    const moved = next[index]!
+    next[index] = next[target]!
+    next[target] = moved
+    setFormParameters(next)
+  }
+
   const fetchWorkflowContent = async (workflowId: string, scope?: WorkflowScope) => {
     const isDefault = defaults.some((d) => d.id === workflowId)
     return isDefault
@@ -301,6 +327,7 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
     setFormEntryStep('')
     setFormMaxIterations(50)
     setFormSteps(structuredClone(DEFAULT_STEPS))
+    setFormTerminalPositions({})
     setFormStartCondition({ type: 'always' })
     setFormParameters([])
     setFormDestination('user')
@@ -476,7 +503,7 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
     [updateTransition],
   )
 
-  const resolveStepLabel = (step: WorkflowStep) => resolveAgent(step, agentTypes).name
+  const resolveStepLabel = (step: WorkflowStep) => step.name?.trim() || resolveAgent(step, agentTypes).name
 
   const getSelectedEdgeInfo = () => {
     if (!selectedEdgeKey) return null
@@ -575,101 +602,28 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
               title={t({ en: 'Parameters ({{n}})', fr: 'Paramètres ({{n}})' }, { n: formParameters.length })}
             >
               {formParameters.map((p, i) => (
-                <div key={p.id} className="flex items-center gap-2 text-sm">
-                  <input
-                    value={p.id}
-                    onChange={(e) => {
-                      const next = [...formParameters]
-                      next[i] = { ...p, id: e.target.value }
-                      setFormParameters(next)
-                    }}
-                    placeholder={t({ en: 'ID', fr: 'ID' })}
-                    className="w-28 px-2 py-1 bg-bg-tertiary border border-border rounded text-xs font-mono focus:outline-none focus:ring-1 focus:ring-accent-primary"
-                  />
-                  <input
-                    value={p.label}
-                    onChange={(e) => {
-                      const next = [...formParameters]
-                      next[i] = { ...p, label: e.target.value }
-                      setFormParameters(next)
-                    }}
-                    placeholder={t({ en: 'Label', fr: 'Libellé' })}
-                    className="w-36 px-2 py-1 bg-bg-tertiary border border-border rounded text-xs focus:outline-none focus:ring-1 focus:ring-accent-primary"
-                  />
-                  <input
-                    value={p.description ?? ''}
-                    onChange={(e) => {
-                      const next = [...formParameters]
-                      next[i] = { ...p, description: e.target.value || undefined }
-                      setFormParameters(next)
-                    }}
-                    placeholder={t({ en: 'Description', fr: 'Description' })}
-                    className="flex-1 px-2 py-1 bg-bg-tertiary border border-border rounded text-xs focus:outline-none focus:ring-1 focus:ring-accent-primary"
-                  />
-                  <label className="flex items-center gap-1 text-[10px] text-text-muted whitespace-nowrap">
-                    <input
-                      type="checkbox"
-                      checked={p.required ?? false}
-                      onChange={(e) => {
-                        const next = [...formParameters]
-                        next[i] = { ...p, required: e.target.checked || undefined }
-                        setFormParameters(next)
-                      }}
-                      className="rounded border-border"
-                    />
-                    {t({ en: 'Req.', fr: 'Oblig.' })}
-                  </label>
-                  <div className="flex gap-0.5">
-                    <button
-                      onClick={() => {
-                        if (i === 0) return
-                        setFormParameters(
-                          formParameters.map((p, idx) => {
-                            if (idx === i) return { ...formParameters[i - 1]!, position: idx }
-                            if (idx === i - 1) return { ...formParameters[i]!, position: idx }
-                            return { ...p, position: idx }
-                          }),
-                        )
-                      }}
-                      disabled={i === 0}
-                      className="p-1 text-text-muted hover:text-text-primary disabled:opacity-30 transition-colors"
-                      title={t({ en: 'Move up', fr: 'Monter' })}
-                      aria-label={t({ en: `Move ${p.label || p.id} up`, fr: `Monter ${p.label || p.id}` })}
-                    >
-                      ▲
-                    </button>
-                    <button
-                      onClick={() => {
-                        if (i === formParameters.length - 1) return
-                        setFormParameters(
-                          formParameters.map((p, idx) => {
-                            if (idx === i) return { ...formParameters[i + 1]!, position: idx }
-                            if (idx === i + 1) return { ...formParameters[i]!, position: idx }
-                            return { ...p, position: idx }
-                          }),
-                        )
-                      }}
-                      disabled={i === formParameters.length - 1}
-                      className="p-1 text-text-muted hover:text-text-primary disabled:opacity-30 transition-colors"
-                      title={t({ en: 'Move down', fr: 'Descendre' })}
-                      aria-label={t({ en: `Move ${p.label || p.id} down`, fr: `Descendre ${p.label || p.id}` })}
-                    >
-                      ▼
-                    </button>
-                  </div>
-                  <button
-                    onClick={() => setFormParameters(formParameters.filter((_, j) => j !== i))}
-                    className="p-1 text-text-muted hover:text-accent-error transition-colors"
-                    title={t({ en: 'Remove parameter', fr: 'Supprimer le paramètre' })}
-                  >
-                    ✕
-                  </button>
-                </div>
+                <ParameterEditor
+                  key={i}
+                  parameter={p}
+                  onChange={(next) => {
+                    const copy = [...formParameters]
+                    copy[i] = next
+                    setFormParameters(copy)
+                  }}
+                  onRemove={() => setFormParameters(formParameters.filter((_, j) => j !== i))}
+                  canMoveUp={i > 0}
+                  canMoveDown={i < formParameters.length - 1}
+                  onMoveUp={() => moveParameter(i, -1)}
+                  onMoveDown={() => moveParameter(i, 1)}
+                />
               ))}
               <button
                 onClick={() => {
                   const id = `param_${formParameters.length + 1}`
-                  setFormParameters([...formParameters, { id, label: '', description: '', required: false }])
+                  setFormParameters([
+                    ...formParameters,
+                    { id, label: '', description: '', required: false, type: 'text', position: formParameters.length },
+                  ])
                 }}
                 className="text-xs text-accent-primary hover:text-accent-primary/80 transition-colors"
               >
@@ -693,7 +647,7 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
                 </button>
               )}
             </div>
-            <ScrollArea className="flex-1 min-h-0 p-2">
+            <ScrollArea both className="flex-1 min-h-0 p-2">
               <FlowDiagram
                 steps={formSteps}
                 entryStep={formEntryStep}
@@ -711,6 +665,17 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
                   selectNode(idx >= 0 ? String(idx) : null)
                 }}
                 onSelectEdge={selectEdge}
+                onMoveStep={(id, position) => {
+                  setFormSteps((prev) => prev.map((s) => (s.id === id ? { ...s, position } : s)))
+                }}
+                terminalPositions={formTerminalPositions}
+                onMoveTerminal={(which, position) =>
+                  setFormTerminalPositions((prev) => ({ ...prev, [which]: position }))
+                }
+                onResetPositions={() => {
+                  setFormSteps((prev) => prev.map((s) => ({ ...s, position: undefined })))
+                  setFormTerminalPositions({})
+                }}
                 onRemoveStep={(id) => {
                   const idx = formSteps.findIndex((s) => s.id === id)
                   setFormSteps((prev) => prev.filter((s) => s.id !== id))
@@ -913,9 +878,7 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
                         toLabel={edgeInfo.toLabel}
                         condition={edgeInfo.condition}
                         subGroup={'subGroup' in edgeInfo ? edgeInfo.subGroup : undefined}
-                        fromStep={
-                          edgeInfo.type === 'step' ? formSteps.find((s) => s.id === edgeInfo.fromLabel) : undefined
-                        }
+                        fromStep={edgeInfo.type === 'step' ? step : undefined}
                         agentTypes={agentTypes}
                         transitionIndex={transIdx}
                         totalTransitions={totalTransitions}
@@ -957,6 +920,7 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
                   step={selectedStep}
                   isEntry={selectedStep.id === formEntryStep}
                   agentTypes={agentTypes}
+                  scripts={scripts}
                   transitionCount={selectedStep.transitions.length}
                   templateVariables={templateVariables}
                   onUpdate={updateStep}

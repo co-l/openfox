@@ -55,6 +55,7 @@ export const SETTINGS_KEYS = {
   FEATURES_PER_SESSION_MCP: 'features.perSessionMcp',
   MAINTENANCE_SNAPSHOT_STREAMS_MIGRATED: 'maintenance.snapshotStreamsMigratedV1',
   PROXY_URL: 'network.proxyUrl',
+  PROXY_AUTO_DETECT: 'network.proxyAutoDetect',
   DEFAULT_AGENT: 'agent.defaultAgent',
   AGENT_MODEL_OVERRIDES: 'agent.modelOverrides',
   VSCODE_REMOTE_PREFIX: 'editor.vscodeRemotePrefix',
@@ -116,6 +117,7 @@ export const SETTINGS_DEFAULTS: Record<string, string> = {
   [SETTINGS_KEYS.MAINTENANCE_SNAPSHOT_STREAMS_MIGRATED]: 'false',
   [SETTINGS_KEYS.VSCODE_REMOTE_PREFIX]: '',
   [SETTINGS_KEYS.UPDATE_CHANNEL]: 'stable',
+  [SETTINGS_KEYS.PROXY_AUTO_DETECT]: 'false',
 }
 
 export type SettingsKey = (typeof SETTINGS_KEYS)[keyof typeof SETTINGS_KEYS]

@@ -85,6 +85,14 @@ function memoryStorage(): ProviderStorage {
 /** API routes are mounted on literal paths, so the callback always sits at the origin root. */
 const CALLBACK_PATH = '/api/mcp/oauth/callback'
 
+/**
+ * Name sent to authorization servers during dynamic client registration.
+ *
+ * A few servers (Figma is the known one) only accept registrations whose `client_name` appears on an
+ * internal allowlist and answer 403 for anything else, so the name has to be overridable per server.
+ */
+const DEFAULT_CLIENT_NAME = 'OpenFox'
+
 let serverPort = 10369
 
 export function setMcpOAuthServerPort(port: number): void {
@@ -133,6 +141,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
     private readonly serverUrl: string,
     private readonly redirectUri: string = getMcpOAuthRedirectUri(),
     private readonly storage: ProviderStorage = persistentStorage(serverName, serverUrl),
+    private readonly clientName: string | undefined = undefined,
   ) {}
 
   /** Kept for log context and for callers that need the identity of the server being probed. */
@@ -151,7 +160,7 @@ export class McpOAuthProvider implements OAuthClientProvider {
   get clientMetadata(): OAuthClientMetadata {
     // No token_endpoint_auth_method on purpose: the SDK picks one from what the server advertises.
     return {
-      client_name: 'OpenFox',
+      client_name: this.clientName?.trim() || DEFAULT_CLIENT_NAME,
       redirect_uris: [this.redirectUri],
       grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'],
@@ -223,8 +232,8 @@ export class McpOAuthProvider implements OAuthClientProvider {
    * own, and the browser callback would then no longer match anything. The probe still gets a full
    * SDK flow against its private copy, so a 401 during a plain reconnect stays a plain failure.
    */
-  static forBackgroundProbe(serverName: string, serverUrl: string): McpOAuthProvider {
-    return new McpOAuthProvider(serverName, serverUrl, getMcpOAuthRedirectUri(), memoryStorage())
+  static forBackgroundProbe(serverName: string, serverUrl: string, clientName?: string): McpOAuthProvider {
+    return new McpOAuthProvider(serverName, serverUrl, getMcpOAuthRedirectUri(), memoryStorage(), clientName)
   }
 }
 

@@ -49,6 +49,7 @@ import { createCommandRoutes } from './routes/commands.js'
 import { createAgentRoutes } from './routes/agents.js'
 import { loadAllAgentsDefault, getTopLevelAgents } from './agents/registry.js'
 import { createWorkflowRoutes } from './routes/workflows.js'
+import { createScriptRoutes } from './routes/scripts.js'
 import { listAvailableWorkflows } from './workflows/registry.js'
 import { createOpenFoxMcpRouter, extractSessionToken } from './mcp/server/endpoint.js'
 import { buildOpenFoxMcpBootstrap } from './mcp/server/bootstrap.js'
@@ -2093,9 +2094,20 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
   // Test HTTP proxy connectivity
   app.post('/api/proxy/test', async (_req, res) => {
     const { getSetting, SETTINGS_KEYS } = await import('./db/settings.js')
-    const proxyUrl = getSetting(SETTINGS_KEYS.PROXY_URL)
-    if (!proxyUrl) {
+    const { resolveProxyUrl } = await import('./llm/proxy.js')
+    const configuredUrl = getSetting(SETTINGS_KEYS.PROXY_URL)
+    if (!configuredUrl) {
       return res.status(400).json({ success: false, error: 'No proxy URL configured' })
+    }
+    const autoDetect = getSetting(SETTINGS_KEYS.PROXY_AUTO_DETECT) === 'true'
+    const proxyUrl = await resolveProxyUrl()
+    if (!proxyUrl) {
+      return res.status(400).json({
+        success: false,
+        error: autoDetect
+          ? `Proxy is not reachable at ${configuredUrl}, network requests go direct`
+          : 'Proxy is not available',
+      })
     }
 
     try {
@@ -2105,7 +2117,10 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       if (!response.ok) {
         return res.status(400).json({ success: false, error: `Proxy returned HTTP ${response.status}` })
       }
-      return res.json({ success: true, message: 'Proxy connection OK' })
+      return res.json({
+        success: true,
+        message: autoDetect ? 'Proxy detected, connection OK' : 'Proxy connection OK',
+      })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Connection failed'
       if (error instanceof DOMException && error.name === 'AbortError') {
@@ -2190,30 +2205,6 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       }
 
       return res.status(400).json({ success: false, error: 'Invalid engine' })
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Connection failed'
-      if (error instanceof DOMException && error.name === 'AbortError') {
-        return res.status(400).json({ success: false, error: 'Connection timed out' })
-      }
-      return res.status(400).json({ success: false, error: message })
-    }
-  })
-
-  app.post('/api/proxy/test', async (_req, res) => {
-    const { getSetting, SETTINGS_KEYS } = await import('./db/settings.js')
-    const proxyUrl = getSetting(SETTINGS_KEYS.PROXY_URL)
-    if (!proxyUrl) {
-      return res.status(400).json({ success: false, error: 'No proxy URL configured' })
-    }
-
-    try {
-      const response = await fetch('http://example.com', {
-        signal: AbortSignal.timeout(10000),
-      })
-      if (!response.ok) {
-        return res.status(400).json({ success: false, error: `Proxy returned HTTP ${response.status}` })
-      }
-      return res.json({ success: true, message: 'Proxy connection OK' })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Connection failed'
       if (error instanceof DOMException && error.name === 'AbortError') {
@@ -2992,7 +2983,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
   })
 
   app.post('/api/mcp/servers', async (req, res) => {
-    const { name, transport, command, args, env, url, headers, oauth, timeout } = req.body as {
+    const { name, transport, command, args, env, url, headers, oauth, oauthClientName, timeout } = req.body as {
       name?: string
       transport?: string
       command?: string
@@ -3001,6 +2992,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       url?: string
       headers?: Record<string, string>
       oauth?: boolean
+      oauthClientName?: string
       timeout?: number
     }
     if (!name) {
@@ -3015,6 +3007,9 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     if (oauth !== undefined && typeof oauth !== 'boolean') {
       return res.status(400).json({ error: 'oauth must be a boolean' })
     }
+    if (oauthClientName !== undefined && typeof oauthClientName !== 'string') {
+      return res.status(400).json({ error: 'oauthClientName must be a string' })
+    }
     try {
       const resolvedTransport: 'stdio' | 'http' = transport === 'http' ? 'http' : 'stdio'
       const serverCfg: import('./mcp/types.js').McpServerConfig = {
@@ -3025,6 +3020,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
         ...(url ? { url } : {}),
         ...(headers && Object.keys(headers).length > 0 ? { headers } : {}),
         ...(oauth ? { oauth: true } : {}),
+        ...(oauthClientName?.trim() ? { oauthClientName: oauthClientName.trim() } : {}),
         ...(timeout !== undefined ? { timeout } : {}),
       }
       await mcpManager.addServer(name, serverCfg)
@@ -3074,7 +3070,18 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     }
 
     const body = req.body as Record<string, unknown>
-    const { transport: rawTransport, command, args, env, url, headers, oauth, timeout, disabled } = body
+    const {
+      transport: rawTransport,
+      command,
+      args,
+      env,
+      url,
+      headers,
+      oauth,
+      oauthClientName,
+      timeout,
+      disabled,
+    } = body
 
     if (rawTransport !== undefined && rawTransport !== 'stdio' && rawTransport !== 'http') {
       return res.status(400).json({ error: `Invalid transport '${String(rawTransport)}'. Must be 'stdio' or 'http'.` })
@@ -3115,6 +3122,9 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     if (oauth !== undefined && typeof oauth !== 'boolean') {
       return res.status(400).json({ error: 'oauth must be a boolean' })
     }
+    if (oauthClientName !== undefined && typeof oauthClientName !== 'string') {
+      return res.status(400).json({ error: 'oauthClientName must be a string' })
+    }
 
     try {
       const { loadGlobalConfig, saveGlobalConfig } = await import('../cli/config.js')
@@ -3134,6 +3144,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
         ...(url !== undefined ? { url: url as string } : {}),
         ...(headers !== undefined ? { headers: headers as Record<string, string> } : {}),
         ...(oauth !== undefined ? { oauth: oauth as boolean } : {}),
+        ...(oauthClientName !== undefined ? { oauthClientName: oauthClientName as string } : {}),
         ...(timeout !== undefined ? { timeout: timeout as number } : {}),
         ...(disabled !== undefined ? { disabled: disabled as boolean } : {}),
       }
@@ -3246,11 +3257,11 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     wssExports.broadcastAll(createServerMessage('mcp.servers.changed', { servers: mcpManager.getAllServers() }))
   }
 
-  async function completeMcpOAuth(name: string, serverUrl: string, code: string): Promise<void> {
+  async function completeMcpOAuth(name: string, serverUrl: string, code: string, clientName?: string): Promise<void> {
     const { auth } = await import('@modelcontextprotocol/sdk/client/auth.js')
     const { McpOAuthProvider } = await import('./mcp/oauth-provider.js')
     const { clearMcpOAuthAuthorizationState } = await import('./mcp/oauth-store.js')
-    const provider = new McpOAuthProvider(name, serverUrl)
+    const provider = new McpOAuthProvider(name, serverUrl, undefined, undefined, clientName)
     try {
       const result = await auth(provider, { serverUrl, authorizationCode: code })
       if (result !== 'AUTHORIZED') {
@@ -3275,6 +3286,11 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     return server.config.url
   }
 
+  /** The client name the authorization was started with, so the token exchange announces the same one. */
+  function oauthClientNameFor(name: string): string | undefined {
+    return mcpManager.getServer(name)?.config.oauthClientName
+  }
+
   app.post('/api/mcp/servers/:name/oauth/start', async (req, res) => {
     const { name } = req.params
     const server = mcpManager.getServer(name)
@@ -3290,7 +3306,13 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
     try {
       const { auth } = await import('@modelcontextprotocol/sdk/client/auth.js')
       const { McpOAuthProvider, rejectStaleOAuthClient } = await import('./mcp/oauth-provider.js')
-      const provider = new McpOAuthProvider(name, server.config.url)
+      const provider = new McpOAuthProvider(
+        name,
+        server.config.url,
+        undefined,
+        undefined,
+        server.config.oauthClientName,
+      )
       await rejectStaleOAuthClient(provider)
       const result = await auth(provider, { serverUrl: server.config.url })
       if (result === 'AUTHORIZED') {
@@ -3303,7 +3325,12 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       }
       res.json({ status: 'redirect', authorizationUrl: authorizationUrl.toString(), redirectUri: provider.redirectUrl })
     } catch (error) {
-      res.status(400).json({ error: error instanceof Error ? error.message : String(error) })
+      const message = error instanceof Error ? error.message : String(error)
+      // A registration refusal usually means the server allowlists client names, which no retry fixes.
+      const hint = /HTTP 403\b/.test(message)
+        ? ' The server refused to register OpenFox as an OAuth client. Some servers only accept known client names: set "OAuth client name" for this server and try again.'
+        : ''
+      res.status(400).json({ error: `${message}${hint}` })
     }
   })
 
@@ -3323,7 +3350,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       return res.status(400).type('html').send(oauthCallbackPage('This server is no longer configured for OAuth.'))
     }
     try {
-      await completeMcpOAuth(pending.name, pending.entry.serverUrl, code)
+      await completeMcpOAuth(pending.name, pending.entry.serverUrl, code, oauthClientNameFor(pending.name))
       res.type('html').send(oauthCallbackPage('Authorization complete. You can close this tab and go back to OpenFox.'))
     } catch (error) {
       logger.error('MCP OAuth callback failed', { error: error instanceof Error ? error.message : String(error) })
@@ -3356,7 +3383,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       return res.status(400).json({ error: 'This callback does not match the pending authorization' })
     }
     try {
-      await completeMcpOAuth(name, serverUrl, parsed.code)
+      await completeMcpOAuth(name, serverUrl, parsed.code, oauthClientNameFor(name))
       res.json({ server: mcpManager.getServer(name) })
     } catch (error) {
       res.status(400).json({ error: error instanceof Error ? error.message : String(error) })
@@ -3439,6 +3466,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
   app.use('/api/commands', createCommandRoutes(configDir, projectDir))
   app.use('/api/agents', createAgentRoutes(configDir, projectDir))
   app.use('/api/workflows', createWorkflowRoutes(configDir, config, projectDir))
+  app.use('/api/scripts', createScriptRoutes(configDir, projectDir, sessionManager))
   app.use('/api/dev-server', createDevServerRoutes())
   app.use('/api/workspace', createWorkspaceConfigRoutes(sessionManager))
   app.use('/api/terminals', createTerminalRoutes())

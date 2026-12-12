@@ -9,6 +9,7 @@ import { authFetch } from '../../lib/api'
 import { parseSlashCommand, extractTemplateParams } from '../../lib/parse-slash-command'
 import { insertSuggestionAtCursor, focusTextareaAt, resolveSlashParamIds } from '../../lib/composer-utils'
 import { resolveWorkflowForLaunch } from '../../lib/workflow-scope'
+import { isParameterSatisfied, withParameterDefaults } from '@shared/workflow-params.js'
 import { dedupById } from '../../lib/modal-utils'
 import type { WorkflowLaunchScope } from '@shared/types.js'
 import type { Attachment } from '@shared/types.js'
@@ -74,6 +75,7 @@ interface ChatInputProps {
   onOpenMessageSearch: () => void
   onOpenCommandsModal: () => void
   onOpenWorkflowsModal: () => void
+  onOpenScriptsModal: () => void
   onSelectWorkflow: (workflowId: string, scope?: WorkflowLaunchScope) => void
   onSelectWorkflowWithSubGroup: (workflowId: string, subGroup: string, scope?: WorkflowLaunchScope) => void
   onSendCommand: (content: string, agentMode?: string, textareaContent?: string, attachments?: Attachment[]) => void
@@ -104,6 +106,7 @@ export function ChatInput({
   onOpenMessageSearch,
   onOpenCommandsModal,
   onOpenWorkflowsModal,
+  onOpenScriptsModal,
   onSelectWorkflow,
   onSelectWorkflowWithSubGroup,
   onSendCommand,
@@ -479,7 +482,8 @@ export function ChatInput({
         // Resolve the exact definition that will be launched so param validation
         // (and inline hints) match server execution — not just the precedence winner.
         const wf = resolveWorkflowForLaunch(workflows, slashResult.workflowId, scope)
-        const missingRequired = (wf?.parameters ?? []).filter((p) => p.required && !(p.id in slashResult.params))
+        const resolved = withParameterDefaults(wf?.parameters, slashResult.params)
+        const missingRequired = (wf?.parameters ?? []).filter((p) => !isParameterSatisfied(p, resolved[p.id]))
         if (missingRequired.length > 0) {
           const names = missingRequired.map((p) => p.label || p.id).join(', ')
           setErrorMessage(
@@ -494,7 +498,7 @@ export function ChatInput({
           sendingRef.current = false
           return
         }
-        launchWorkflow(undefined, undefined, slashResult.workflowId, undefined, slashResult.params, scope)
+        launchWorkflow(undefined, undefined, slashResult.workflowId, undefined, resolved, scope)
         clearInput()
         sendingRef.current = false
         return
@@ -623,6 +627,7 @@ export function ChatInput({
       onSelectWorkflowWithSubGroup={onSelectWorkflowWithSubGroup}
       onOpenCommandsManager={onOpenCommandsModal}
       onOpenWorkflowsManager={onOpenWorkflowsModal}
+      onOpenScriptsManager={onOpenScriptsModal}
       onAttach={handleAttachClick}
       textareaContent={input}
       attachments={attachments.length > 0 ? attachments : undefined}

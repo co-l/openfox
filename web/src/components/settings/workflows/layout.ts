@@ -2,7 +2,18 @@ import type { WorkflowStep } from '../../../lib/workflows-actions'
 import type { AgentInfo } from '../../../lib/agents-actions'
 
 export const NODE_W = 150
+/** Baseline height of a one-line card with no description. */
 export const NODE_H = 54
+export const LINE_H = 11
+export const SUB_LINE_H = 10
+export const TITLE_LINE_H = 13
+export const TITLE_FONT = 11
+export const DESC_FONT = 8
+export const SUB_FONT = 8
+/** Average glyph width as a fraction of the font size (rough but stable). */
+export const CHAR_WIDTH_RATIO = 0.56
+export const NODE_PAD_X = 8
+export const NODE_PAD_Y = 10
 export const TERM_W = 80
 export const TERM_H = 30
 export const GAP_Y = 70
@@ -10,6 +21,8 @@ export const COL_GAP = 100
 export const PAD = 50
 export const BACK_MARGIN = 50
 export const PORT_R = 4
+/** Breathing room kept between a card and the viewBox edges. */
+export const EDGE_PAD = 20
 
 export const CONDITION_LABELS: Record<string, string> = {
   step_result: 'Result',
@@ -36,12 +49,104 @@ export const STEP_TYPES = [
 export interface LayoutNode {
   id: string
   type: 'step' | 'terminal'
+  /** Full card title (step name, or the agent name when unnamed). */
   label: string
+  /** Title pre-wrapped into as many lines as needed — never truncated. */
+  titleLines?: string[]
+  /** Agent / sub-agent running the step — rendered smaller under the label. */
+  sublabel?: string
+  /** Agent sub-label, wrapped in full when it is too long for one line. */
+  sublabelLines?: string[]
+  /** Step description in full, wrapped over as many lines as needed. */
+  descLines?: string[]
   color?: string
   cx: number
   cy: number
   w: number
   h: number
+}
+
+/** Characters that fit on one line of a node at a given font size. */
+export function charsPerLine(fontSize: number, width = NODE_W): number {
+  return Math.max(4, Math.floor((width - 2 * NODE_PAD_X) / (fontSize * CHAR_WIDTH_RATIO)))
+}
+
+/**
+ * Greedy word wrap that never truncates: the full text is always returned,
+ * spread over as many lines as needed. A single over-long word gets broken.
+ */
+export function wrapText(text: string, maxChars: number): string[] {
+  const words = text.trim().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return []
+  const lines: string[] = []
+  let current = ''
+  for (const word of words) {
+    if (word.length > maxChars) {
+      if (current) {
+        lines.push(current)
+        current = ''
+      }
+      for (let i = 0; i < word.length; i += maxChars) lines.push(word.slice(i, i + maxChars))
+      continue
+    }
+    const candidate = current ? `${current} ${word}` : word
+    if (candidate.length <= maxChars) {
+      current = candidate
+    } else {
+      lines.push(current)
+      current = word
+    }
+  }
+  if (current) lines.push(current)
+  return lines
+}
+
+/** Wrap a card title (full text, never truncated). */
+export function wrapTitle(text: string, width = NODE_W): string[] {
+  return wrapText(text, charsPerLine(TITLE_FONT, width))
+}
+
+/** Wrap a card description (full text, never truncated). */
+export function wrapDescription(text: string, width = NODE_W): string[] {
+  return wrapText(text, charsPerLine(DESC_FONT, width))
+}
+
+/** Height of a step node given its wrapped title / description. */
+export function nodeHeight(titleLines: string[], hasSublabel: boolean, descLines?: string[]): number {
+  const content = titleLines.length * TITLE_LINE_H + (hasSublabel ? SUB_LINE_H : 0) + (descLines?.length ?? 0) * LINE_H
+  return Math.max(NODE_H, content + 2 * NODE_PAD_Y)
+}
+
+/** Distance (canvas units) under which a dragged card snaps onto another one. */
+export const SNAP_THRESHOLD = 10
+
+/**
+ * Magnetic alignment: when a dragged card gets close to another card, pull its
+ * center onto that card's center so the connecting arrow is dead straight
+ * instead of a few pixels off.
+ */
+export function snapPosition(
+  position: { x: number; y: number },
+  others: ReadonlyArray<{ cx: number; cy: number }>,
+  threshold = SNAP_THRESHOLD,
+): { x: number; y: number } {
+  let x = position.x
+  let y = position.y
+  let bestDx = Number.POSITIVE_INFINITY
+  let bestDy = Number.POSITIVE_INFINITY
+  for (const o of others) {
+    const dx = Math.abs(o.cx - position.x)
+    if (dx <= threshold && dx < bestDx) {
+      bestDx = dx
+      x = o.cx
+    }
+    const dy = Math.abs(o.cy - position.y)
+    if (dy <= threshold && dy < bestDy) {
+      bestDy = dy
+      y = o.cy
+    }
+  }
+  return { x: Math.round(x), y: Math.round(y) }
 }
 
 export interface LayoutEdge {
@@ -83,11 +188,17 @@ export function resolveAgent(step: WorkflowStep, agentTypes: AgentInfo[]): { nam
   return { name: 'Shell', color: '#22c55e' }
 }
 
+export interface TerminalPositions {
+  start?: { x: number; y: number }
+  done?: { x: number; y: number }
+}
+
 export function computeLayout(
   steps: WorkflowStep[],
   entryStep: string,
   startConditionLabel: string,
   agentTypes: AgentInfo[],
+  terminalPositions?: TerminalPositions,
 ) {
   const canvasW = BACK_MARGIN + PAD + NODE_W + COL_GAP + NODE_W + PAD + BACK_MARGIN
   const centerX = canvasW / 2
@@ -106,46 +217,85 @@ export function computeLayout(
   const effectiveLeftCx = hasRight ? leftColCx : centerX
   const effectiveRightCx = leftSteps.length > 0 ? rightColCx : centerX
 
-  const startCy = PAD + TERM_H / 2
-  nodes.push({ id: '$start', type: 'terminal', label: 'Start', cx: effectiveLeftCx, cy: startCy, w: TERM_W, h: TERM_H })
-  posMap.set('$start', { cx: effectiveLeftCx, cy: startCy, w: TERM_W, h: TERM_H })
+  const startCy = terminalPositions?.start?.y ?? PAD + TERM_H / 2
+  const startCx = terminalPositions?.start?.x ?? effectiveLeftCx
+  nodes.push({ id: '$start', type: 'terminal', label: 'Start', cx: startCx, cy: startCy, w: TERM_W, h: TERM_H })
+  posMap.set('$start', { cx: startCx, cy: startCy, w: TERM_W, h: TERM_H })
 
   const addDoneNode = (cy: number) => {
-    nodes.push({ id: '$done', type: 'terminal', label: 'Done', cx: effectiveLeftCx, cy, w: TERM_W, h: TERM_H })
-    posMap.set('$done', { cx: effectiveLeftCx, cy, w: TERM_W, h: TERM_H })
+    const doneCx = terminalPositions?.done?.x ?? effectiveLeftCx
+    const doneCy = terminalPositions?.done?.y ?? cy
+    nodes.push({ id: '$done', type: 'terminal', label: 'Done', cx: doneCx, cy: doneCy, w: TERM_W, h: TERM_H })
+    posMap.set('$done', { cx: doneCx, cy: doneCy, w: TERM_W, h: TERM_H })
   }
 
   if (steps.length === 0) {
     const bottomY = startCy + TERM_H / 2 + GAP_Y * 2 + TERM_H / 2
     addDoneNode(bottomY)
-    return { nodes, edges, width: canvasW, height: bottomY + TERM_H / 2 + PAD, posMap }
+    return { nodes, edges, width: canvasW, height: bottomY + TERM_H / 2 + PAD, minX: 0, minY: 0, posMap }
   }
 
   const startY = startCy + TERM_H / 2 + GAP_Y
 
+  const describeStep = (step: WorkflowStep) => {
+    const { name: agentName, color } = resolveAgent(step, agentTypes)
+    const label = step.name?.trim() || agentName
+    const titleLines = wrapTitle(label)
+    const hasSublabel = agentName !== label
+    const sublabelLines = hasSublabel ? wrapText(agentName, charsPerLine(SUB_FONT)) : undefined
+    const descLines = step.description?.trim() ? wrapDescription(step.description) : undefined
+    return { label, titleLines, sublabel: agentName, sublabelLines, descLines, color }
+  }
+
   const placeColumn = (col: WorkflowStep[], cx: number) => {
-    col.forEach((step, i) => {
-      const cy = startY + i * (NODE_H + GAP_Y) + NODE_H / 2
-      const { name: agentName, color } = resolveAgent(step, agentTypes)
+    let cursor = startY
+    col.forEach((step) => {
+      const { label, titleLines, sublabel, sublabelLines, descLines, color } = describeStep(step)
+      const h = nodeHeight(titleLines, !!sublabelLines?.length, descLines)
+      const autoCy = cursor + h / 2
+      const cy = step.position ? step.position.y : autoCy
+      const nodeCx = step.position ? step.position.x : cx
       nodes.push({
         id: step.id,
         type: 'step',
-        label: agentName,
+        label,
+        titleLines,
+        sublabel: sublabelLines ? sublabel : undefined,
+        sublabelLines,
+        descLines,
         color,
-        cx,
+        cx: nodeCx,
         cy,
         w: NODE_W,
-        h: NODE_H,
+        h,
       })
-      posMap.set(step.id, { cx, cy, w: NODE_W, h: NODE_H })
+      posMap.set(step.id, { cx: nodeCx, cy, w: NODE_W, h })
+      cursor += h + GAP_Y
     })
+    return col.length > 0 ? cursor - GAP_Y : startCy + TERM_H / 2
   }
-  placeColumn(leftSteps, effectiveLeftCx)
-  placeColumn(rightSteps, effectiveRightCx)
+  const leftBot = placeColumn(leftSteps, effectiveLeftCx)
+  const rightBot = placeColumn(rightSteps, effectiveRightCx)
 
-  const leftBot = leftSteps.length > 0 ? startY + (leftSteps.length - 1) * (NODE_H + GAP_Y) + NODE_H / 2 : startCy
-  const rightBot = hasRight ? startY + (rightSteps.length - 1) * (NODE_H + GAP_Y) + NODE_H / 2 : startCy
-  const bottomY = Math.max(leftBot, rightBot) + NODE_H / 2 + GAP_Y + TERM_H / 2
+  let maxRight = canvasW - PAD
+  let maxBottom = Math.max(leftBot, rightBot)
+  let minLeft = Infinity
+  let minTop = Infinity
+  for (const node of nodes) {
+    maxRight = Math.max(maxRight, node.cx + node.w / 2)
+    maxBottom = Math.max(maxBottom, node.cy + node.h / 2)
+    minLeft = Math.min(minLeft, node.cx - node.w / 2)
+    minTop = Math.min(minTop, node.cy - node.h / 2)
+  }
+
+  // A card can be dropped anywhere, including left of / above the origin. The
+  // viewBox is allowed to start on negative coordinates so nothing is clipped
+  // (otherwise the canvas edge acts as an invisible wall).
+  const viewX = Math.min(0, minLeft - EDGE_PAD)
+  const viewY = Math.min(0, minTop - EDGE_PAD)
+  const canvasWidth = Math.max(canvasW, maxRight + PAD + BACK_MARGIN - viewX)
+
+  const bottomY = maxBottom + GAP_Y + TERM_H / 2
 
   addDoneNode(bottomY)
 
@@ -240,5 +390,13 @@ export function computeLayout(
     edges.push({ ...e, fromPort: fp, toPort: tp, sameEdgeIndex: 0 })
   }
 
-  return { nodes, edges, width: canvasW, height: bottomY + TERM_H / 2 + PAD, posMap }
+  return {
+    nodes,
+    edges,
+    width: canvasWidth,
+    height: bottomY + TERM_H / 2 + PAD - viewY,
+    minX: viewX,
+    minY: viewY,
+    posMap,
+  }
 }

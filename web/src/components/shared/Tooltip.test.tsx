@@ -36,6 +36,17 @@ describe('Tooltip', () => {
     await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
   })
 
+  it('shows instantly with delay 0, without waiting for a timer', () => {
+    const { container } = render(
+      <Tooltip content="instant tip" delay={0}>
+        hover me
+      </Tooltip>,
+    )
+    const trigger = container.firstElementChild as HTMLElement
+    fireEvent.mouseEnter(trigger)
+    expect(screen.getByRole('tooltip').textContent).toBe('instant tip')
+  })
+
   it('does not show the content on hover when disabled', async () => {
     const { container } = render(
       <Tooltip content="full tip text" enabled={false}>

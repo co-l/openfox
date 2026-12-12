@@ -37,6 +37,7 @@ interface McpFormData {
   url: string
   headers: string
   oauth: boolean
+  oauthClientName: string
   timeout: string
 }
 
@@ -145,6 +146,26 @@ function McpServerFormFields({ formData, onChange }: McpServerFormFieldsProps) {
               </span>
             </span>
           </label>
+          {formData.oauth && (
+            <div>
+              <label className="block text-xs text-text-secondary mb-1">
+                {t({ en: 'OAuth client name', fr: 'Nom du client OAuth' })}{' '}
+                <span className="text-text-muted">({t({ en: 'optional', fr: 'facultatif' })})</span>
+              </label>
+              <input
+                value={formData.oauthClientName}
+                onChange={(e) => onChange({ ...formData, oauthClientName: e.target.value })}
+                placeholder="OpenFox"
+                className="w-full px-2 py-1.5 bg-bg-tertiary border border-border rounded text-sm font-mono focus:outline-none focus:ring-1 focus:ring-accent-primary"
+              />
+              <span className="block text-xs text-text-muted mt-1">
+                {t({
+                  en: 'The name announced when registering. Some servers only accept a few known names and refuse everything else.',
+                  fr: 'Le nom annoncé lors de l’enregistrement. Certains serveurs n’acceptent que quelques noms connus et refusent tous les autres.',
+                })}
+              </span>
+            </div>
+          )}
         </>
       )}
       <FormField
@@ -426,6 +447,7 @@ export function ToolsTab() {
     url: '',
     headers: '',
     oauth: false,
+    oauthClientName: '',
     timeout: '',
   })
   const [formError, setFormError] = useState('')
@@ -471,6 +493,7 @@ export function ToolsTab() {
       body.url = formData.url
       body.headers = parseKeyValueLines(formData.headers)
       body.oauth = formData.oauth
+      if (formData.oauthClientName.trim()) body.oauthClientName = formData.oauthClientName.trim()
     }
     if (formData.timeout) {
       const parsed = parseFloat(formData.timeout)
@@ -490,6 +513,7 @@ export function ToolsTab() {
     url: '',
     headers: '',
     oauth: false,
+    oauthClientName: '',
     timeout: '',
   }
 
@@ -544,6 +568,7 @@ export function ToolsTab() {
             .join('\n')
         : '',
       oauth: server.config.oauth ?? false,
+      oauthClientName: server.config.oauthClientName ?? '',
       timeout: server.config.timeout !== undefined ? String(server.config.timeout) : '',
     })
     setFormError('')

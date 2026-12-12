@@ -1,6 +1,9 @@
 import type { WorkflowStep, TemplateVariable, ParallelChildStep } from '../../../lib/workflows-actions'
 import type { AgentInfo } from '../../../lib/agents-actions'
+import type { ScriptInfo } from '../../../lib/scripts-actions'
 import { resolveAgent, STEP_TYPES } from './layout'
+import { AutoTextarea } from './AutoTextarea'
+import { Tooltip } from '../../shared/Tooltip'
 import { useT } from '../../../hooks/useT'
 
 const inputClass =
@@ -29,15 +32,15 @@ function TemplateVariablesHint({
   return (
     <div className="flex flex-wrap gap-1 mt-1">
       {variables.map((v) => (
-        <button
-          key={v.name}
-          type="button"
-          onClick={() => onInsert(v.name)}
-          title={v.description}
-          className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-bg-primary border border-border text-text-secondary hover:text-accent-primary hover:border-accent-primary/40 transition-colors"
-        >
-          {`{{${v.name}}}`}
-        </button>
+        <Tooltip key={v.name} content={v.description} delay={0} triggerClassName="inline-flex">
+          <button
+            type="button"
+            onClick={() => onInsert(v.name)}
+            className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-bg-primary border border-border text-text-secondary hover:text-accent-primary hover:border-accent-primary/40 transition-colors"
+          >
+            {`{{${v.name}}}`}
+          </button>
+        </Tooltip>
       ))}
     </div>
   )
@@ -62,11 +65,11 @@ function PromptField({
   return (
     <div>
       <label className={labelClass}>{t({ en: 'Prompt', fr: 'Invite' })}</label>
-      <textarea
+      <AutoTextarea
         value={value}
         onChange={(e) => onValueChange(e.target.value)}
         rows={rows}
-        className={`${inputClass} resize-y text-xs`}
+        className={`${inputClass} resize-none text-xs`}
         placeholder={placeholder}
       />
       <TemplateVariablesHint variables={variables} onInsert={onInsert} />
@@ -141,6 +144,7 @@ export function StepPanel({
   step,
   isEntry,
   agentTypes,
+  scripts,
   transitionCount,
   templateVariables,
   onUpdate,
@@ -150,6 +154,7 @@ export function StepPanel({
   step: WorkflowStep
   isEntry: boolean
   agentTypes: AgentInfo[]
+  scripts: ScriptInfo[]
   transitionCount: number
   templateVariables: TemplateVariable[]
   onUpdate: (step: WorkflowStep) => void
@@ -242,6 +247,17 @@ export function StepPanel({
           onChange={(e) => onUpdate({ ...step, name: e.target.value })}
           placeholder={t({ en: 'Step name', fr: 'Nom de l’étape' })}
           className={inputClass}
+        />
+      </div>
+
+      <div>
+        <label className={labelClass}>{t({ en: 'Description', fr: 'Description' })}</label>
+        <AutoTextarea
+          value={step.description ?? ''}
+          onChange={(e) => onUpdate({ ...step, description: e.target.value || undefined })}
+          rows={3}
+          placeholder={t({ en: 'Shown under the name in the diagram', fr: 'Affiché sous le nom dans le diagramme' })}
+          className={`${inputClass} resize-none text-xs`}
         />
       </div>
 
@@ -357,11 +373,11 @@ export function StepPanel({
           />
           <div>
             <label className={labelClass}>{t({ en: 'Nudge Prompt', fr: 'Invite de relance' })}</label>
-            <textarea
+            <AutoTextarea
               value={step.nudgePrompt ?? ''}
               onChange={(e) => onUpdate({ ...step, nudgePrompt: e.target.value || undefined })}
-              rows={6}
-              className={`${inputClass} resize-y text-xs`}
+              rows={4}
+              className={`${inputClass} resize-none text-xs`}
               placeholder={t({ en: 'Injected on re-entry...', fr: 'Injecté à chaque ré-entrée...' })}
             />
             <TemplateVariablesHint
@@ -375,12 +391,36 @@ export function StepPanel({
       {step.type === 'shell' && (
         <>
           <div>
-            <label className={labelClass}>{t({ en: 'Command', fr: 'Commande' })}</label>
-            <textarea
+            <label className={labelClass}>{t({ en: 'Script', fr: 'Script' })}</label>
+            <select
+              value={step.scriptId ?? ''}
+              onChange={(e) => onUpdate({ ...step, scriptId: e.target.value || undefined })}
+              className={`${selectClass} text-xs`}
+            >
+              <option value="">{t({ en: 'None (inline command)', fr: 'Aucun (commande libre)' })}</option>
+              {scripts.map((script) => (
+                <option key={script.id} value={script.id}>
+                  {script.name}
+                </option>
+              ))}
+            </select>
+            <p className="text-[10px] text-text-muted mt-0.5">
+              {t({
+                en: 'A stored script runs instead of the inline command below.',
+                fr: 'Un script enregistré s’exécute à la place de la commande ci-dessous.',
+              })}
+            </p>
+          </div>
+          <div>
+            <label className={labelClass}>
+              {t({ en: 'Command', fr: 'Commande' })}
+              {step.scriptId && <span className="text-text-muted"> {t({ en: '(ignored)', fr: '(ignorée)' })}</span>}
+            </label>
+            <AutoTextarea
               value={step.command ?? ''}
               onChange={(e) => onUpdate({ ...step, command: e.target.value })}
-              rows={3}
-              className={`${inputClass} font-mono text-xs resize-y`}
+              rows={2}
+              className={`${inputClass} font-mono text-xs resize-none`}
               placeholder="cd {{workdir}} && npm run lint"
             />
             <TemplateVariablesHint
@@ -463,12 +503,27 @@ export function StepPanel({
               {child.type === 'shell' && (
                 <>
                   <div>
+                    <label className={labelClass}>{t({ en: 'Script', fr: 'Script' })}</label>
+                    <select
+                      value={child.scriptId ?? ''}
+                      onChange={(e) => updateChild(index, { scriptId: e.target.value || undefined })}
+                      className={`${selectClass} text-xs`}
+                    >
+                      <option value="">{t({ en: 'None (inline command)', fr: 'Aucun (commande libre)' })}</option>
+                      {scripts.map((script) => (
+                        <option key={script.id} value={script.id}>
+                          {script.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
                     <label className={labelClass}>{t({ en: 'Command', fr: 'Commande' })}</label>
-                    <textarea
+                    <AutoTextarea
                       value={child.command ?? ''}
                       onChange={(e) => updateChild(index, { command: e.target.value })}
                       rows={2}
-                      className={`${inputClass} font-mono text-xs resize-y`}
+                      className={`${inputClass} font-mono text-xs resize-none`}
                       placeholder={t({ en: 'npm run lint', fr: 'npm run lint' })}
                     />
                     <TemplateVariablesHint

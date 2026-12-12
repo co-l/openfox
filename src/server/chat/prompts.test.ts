@@ -108,6 +108,15 @@ describe('buildBasePrompt', () => {
     const prompt = buildBasePrompt('/tmp/project')
     expect(prompt).toContain('https://github.com/co-l/openfox')
   })
+
+  it('documents scripts: storage, scriptId, and the scripts skill', () => {
+    const prompt = buildBasePrompt('/tmp/project')
+    expect(prompt).toContain('## SCRIPTS')
+    expect(prompt).toContain('.openfox/scripts/<id>.script.md')
+    expect(prompt).toContain('scriptId')
+    expect(prompt).toContain('load_skill("scripts")')
+    expect(prompt).toMatch(/no LLM call/i)
+  })
 })
 
 describe('buildTopLevelSystemPrompt', () => {

@@ -6,9 +6,14 @@ import { useSessionStore } from '../../stores/session'
 import { type WorkflowInfo } from '../../lib/workflows-actions'
 import { CommandsModal } from '../settings/CommandsModal'
 import { WorkflowsModal } from '../settings/WorkflowsModal'
+import { ScriptsModal } from '../settings/ScriptsModal'
+import { ScriptParamModal } from './ScriptParamModal'
+import { resolveScriptInputs } from '@shared/script-params.js'
+import type { WorkflowParameter } from '@shared/types.js'
 import { useResource } from '../../hooks/useResource'
 import { useWorkflows } from '../../hooks/useWorkflows'
-import { commandsResource, commandResource } from '../../lib/resources'
+import { commandsResource, commandResource, scriptsResource, scriptResource } from '../../lib/resources'
+import { runScript } from '../../lib/scripts-actions'
 import { dedupById } from '../../lib/modal-utils'
 import { SCOPE_LABELS } from '../../lib/workflow-scope'
 import { shouldAutofocus } from '../../lib/device'
@@ -23,13 +28,14 @@ interface MoreMenuProps {
   onSelectWorkflowWithSubGroup: (workflowId: string, subGroup: string, scope?: WorkflowScope) => void
   onOpenCommandsManager: () => void
   onOpenWorkflowsManager: () => void
+  onOpenScriptsManager: () => void
   onAttach: () => void
   textareaContent?: string
   attachments?: Attachment[]
   onTriggerMouseDown?: (e: React.MouseEvent) => void
 }
 
-type Tab = 'commands' | 'workflows' | 'attach'
+type Tab = 'commands' | 'workflows' | 'scripts' | 'attach'
 
 function isConditionMet(workflow: WorkflowInfo): boolean | null {
   const cond = workflow.startCondition
@@ -50,6 +56,7 @@ export function MoreMenu({
   onSelectWorkflowWithSubGroup,
   onOpenCommandsManager,
   onOpenWorkflowsManager,
+  onOpenScriptsManager,
   onAttach,
   textareaContent,
   attachments,
@@ -62,10 +69,18 @@ export function MoreMenu({
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [editCommandId, setEditCommandId] = useState<string | null>(null)
   const [editWorkflowId, setEditWorkflowId] = useState<string | null>(null)
+  const [editScriptId, setEditScriptId] = useState<string | null>(null)
+  const [runningScriptId, setRunningScriptId] = useState<string | null>(null)
+  const [pendingScript, setPendingScript] = useState<{
+    id: string
+    name: string
+    parameters: WorkflowParameter[]
+  } | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
 
   const currentWorkdir = useSessionStore((state) => state.currentSession?.workdir)
+  const currentSessionId = useSessionStore((state) => state.currentSession?.id)
 
   const { data: commandData } = useResource(commandsResource, currentWorkdir)
   const commands = commandData
@@ -74,6 +89,10 @@ export function MoreMenu({
   // Workflows: keep every scope visible so same-id workflows in different scopes
   // are distinguishable instead of silently collapsed.
   const { workflows } = useWorkflows(currentWorkdir)
+  const { data: scriptData } = useResource(scriptsResource, currentWorkdir)
+  const scripts = scriptData
+    ? dedupById(dedupById(scriptData.defaults, scriptData.userItems), scriptData.projectItems)
+    : []
 
   useEffect(() => {
     if (isOpen) {
@@ -101,7 +120,7 @@ export function MoreMenu({
       case 'ArrowDown':
         e.preventDefault()
         setSelectedIndex((i) => {
-          const items = tab === 'commands' ? commands : workflows
+          const items = tab === 'commands' ? commands : tab === 'workflows' ? workflows : scripts
           const filtered = items.filter((item) => {
             const q = search.toLowerCase()
             if (tab === 'commands') return !q || item.name.toLowerCase().includes(q)
@@ -131,6 +150,7 @@ export function MoreMenu({
 
   const filteredCommands = commands.filter((c) => !search || c.name.toLowerCase().includes(search.toLowerCase()))
   const filteredWorkflows = workflows.filter((w) => !search || w.name.toLowerCase().includes(search.toLowerCase()))
+  const filteredScripts = scripts.filter((s) => !search || s.name.toLowerCase().includes(search.toLowerCase()))
 
   const handleSelectCommand = async (commandId: string) => {
     const full = await commandResource.refresh(commandId, currentWorkdir)
@@ -149,6 +169,35 @@ export function MoreMenu({
     e.stopPropagation()
     setIsOpen(false)
     setEditCommandId(commandId)
+  }
+
+  const handleRunScript = async (scriptId: string, params?: Record<string, string>) => {
+    setRunningScriptId(scriptId)
+    try {
+      // The run is echoed into the conversation by the server; this panel only lists scripts.
+      await runScript(scriptId, currentWorkdir, params, currentSessionId)
+    } finally {
+      setRunningScriptId(null)
+    }
+  }
+
+  /** Ask for the script's inputs first when its command declares any. */
+  const requestRunScript = async (scriptId: string) => {
+    const full = await scriptResource.refresh(scriptId, currentWorkdir)
+    const declared = scripts.find((s) => s.id === scriptId)?.inputs
+    const parameters = resolveScriptInputs(full?.command, full?.metadata.inputs ?? declared)
+    if (parameters.length > 0) {
+      const script = scripts.find((s) => s.id === scriptId)
+      setPendingScript({ id: scriptId, name: script?.name ?? scriptId, parameters })
+      return
+    }
+    await handleRunScript(scriptId)
+  }
+
+  const handleEditScript = (scriptId: string, e: React.MouseEvent) => {
+    e.stopPropagation()
+    setIsOpen(false)
+    setEditScriptId(scriptId)
   }
 
   const handleEditWorkflow = (workflowId: string, e: React.MouseEvent) => {
@@ -170,7 +219,7 @@ export function MoreMenu({
       </button>
 
       {isOpen && (
-        <div className="absolute bottom-full right-0 mb-1 w-80 max-w-[calc(100vw-2rem)] bg-bg-secondary border border-border rounded-lg shadow-xl z-50 overflow-hidden">
+        <div className="absolute bottom-full right-0 mb-1 w-96 max-w-[calc(100vw-2rem)] bg-bg-secondary border border-border rounded-lg shadow-xl z-50 overflow-hidden">
           <div className="flex border-b border-border">
             <button
               type="button"
@@ -179,7 +228,7 @@ export function MoreMenu({
                 setSearch('')
                 setSelectedIndex(0)
               }}
-              className={`flex-1 px-4 py-2 text-sm font-medium transition-colors ${
+              className={`flex-1 px-2 py-2 text-sm font-medium whitespace-nowrap transition-colors ${
                 tab === 'commands'
                   ? 'text-accent-primary border-b-2 border-accent-primary'
                   : 'text-text-muted hover:text-text-primary'
@@ -194,7 +243,7 @@ export function MoreMenu({
                 setSearch('')
                 setSelectedIndex(0)
               }}
-              className={`flex-1 px-4 py-2 text-sm font-medium transition-colors ${
+              className={`flex-1 px-2 py-2 text-sm font-medium whitespace-nowrap transition-colors ${
                 tab === 'workflows'
                   ? 'text-accent-primary border-b-2 border-accent-primary'
                   : 'text-text-muted hover:text-text-primary'
@@ -204,8 +253,23 @@ export function MoreMenu({
             </button>
             <button
               type="button"
+              onClick={() => {
+                setTab('scripts')
+                setSearch('')
+                setSelectedIndex(0)
+              }}
+              className={`flex-1 px-2 py-2 text-sm font-medium whitespace-nowrap transition-colors ${
+                tab === 'scripts'
+                  ? 'text-accent-primary border-b-2 border-accent-primary'
+                  : 'text-text-muted hover:text-text-primary'
+              }`}
+            >
+              {t({ en: 'Scripts', fr: 'Scripts' })}
+            </button>
+            <button
+              type="button"
               onClick={() => setTab('attach')}
-              className={`flex-1 px-4 py-2 text-sm font-medium transition-colors ${
+              className={`flex-1 px-2 py-2 text-sm font-medium whitespace-nowrap transition-colors ${
                 tab === 'attach'
                   ? 'text-accent-primary border-b-2 border-accent-primary'
                   : 'text-text-muted hover:text-text-primary'
@@ -225,7 +289,9 @@ export function MoreMenu({
                 placeholder={
                   tab === 'commands'
                     ? t({ en: 'Search commands...', fr: 'Rechercher des commandes…' })
-                    : t({ en: 'Search workflows...', fr: 'Rechercher des workflows…' })
+                    : tab === 'workflows'
+                      ? t({ en: 'Search workflows...', fr: 'Rechercher des workflows…' })
+                      : t({ en: 'Search scripts...', fr: 'Rechercher des scripts…' })
                 }
                 className="w-full px-2 py-1 bg-bg-tertiary border border-border rounded text-sm focus:outline-none focus:ring-1 focus:ring-accent-primary"
               />
@@ -317,6 +383,49 @@ export function MoreMenu({
                   )
                 })
               )
+            ) : tab === 'scripts' ? (
+              filteredScripts.length === 0 ? (
+                <div className="px-3 py-2 text-text-muted text-sm">
+                  {scripts.length === 0
+                    ? t({ en: 'No scripts yet', fr: 'Aucun script pour le moment' })
+                    : t({ en: 'No matches', fr: 'Aucun résultat' })}
+                </div>
+              ) : (
+                filteredScripts.map((script, index) => (
+                  <div
+                    key={script.id}
+                    className={`flex items-center gap-1 px-3 py-2 rounded transition-colors group ${
+                      index === selectedIndex ? 'bg-accent-primary/20' : 'hover:bg-bg-tertiary'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => requestRunScript(script.id)}
+                      disabled={runningScriptId !== null}
+                      className="flex-1 text-left flex items-center gap-2 disabled:opacity-50"
+                    >
+                      <span className="text-sm text-text-primary font-medium flex-1">{script.name}</span>
+                      {runningScriptId === script.id && (
+                        <span className="text-[10px] text-text-muted whitespace-nowrap">
+                          {t({ en: 'Running…', fr: 'Exécution…' })}
+                        </span>
+                      )}
+                      {script.timeout !== undefined && (
+                        <span className="text-[10px] text-text-muted whitespace-nowrap">
+                          {t(
+                            { en: '{{seconds}}s', fr: '{{seconds}} s' },
+                            { seconds: Math.round(script.timeout / 1000) },
+                          )}
+                        </span>
+                      )}
+                    </button>
+                    <EditButton
+                      className="opacity-0 group-hover:opacity-100"
+                      onClick={(e) => handleEditScript(script.id, e)}
+                    />
+                  </div>
+                ))
+              )
             ) : (
               <div className="p-4 flex flex-col items-center gap-3">
                 <button
@@ -344,13 +453,16 @@ export function MoreMenu({
                 onClick={() => {
                   setIsOpen(false)
                   if (tab === 'commands') onOpenCommandsManager()
-                  else onOpenWorkflowsManager()
+                  else if (tab === 'workflows') onOpenWorkflowsManager()
+                  else onOpenScriptsManager()
                 }}
                 className="w-full text-left px-3 py-1.5 rounded text-sm text-text-muted hover:text-text-primary hover:bg-bg-tertiary transition-colors"
               >
                 {tab === 'commands'
                   ? t({ en: 'Manage Commands...', fr: 'Gérer les commandes…' })
-                  : t({ en: 'Manage Workflows...', fr: 'Gérer les workflows…' })}
+                  : tab === 'workflows'
+                    ? t({ en: 'Manage Workflows...', fr: 'Gérer les workflows…' })
+                    : t({ en: 'Manage Scripts...', fr: 'Gérer les scripts…' })}
               </button>
             </div>
           )}
@@ -367,6 +479,24 @@ export function MoreMenu({
         isOpen={!!editWorkflowId}
         onClose={() => setEditWorkflowId(null)}
         initialEditId={editWorkflowId}
+      />
+      {pendingScript && (
+        <ScriptParamModal
+          scriptName={pendingScript.name}
+          parameters={pendingScript.parameters}
+          onCancel={() => setPendingScript(null)}
+          onConfirm={(params) => {
+            const id = pendingScript.id
+            setPendingScript(null)
+            void handleRunScript(id, params)
+          }}
+        />
+      )}
+      <ScriptsModal
+        isOpen={!!editScriptId}
+        onClose={() => setEditScriptId(null)}
+        initialEditId={editScriptId}
+        projectDir={currentWorkdir}
       />
     </div>
   )

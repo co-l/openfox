@@ -131,8 +131,8 @@ export class McpManager {
           // But if tokens are already stored, the real provider must be used so they get attached.
           const stored = await readMcpOAuthEntry(name, entry.config.url)
           httpOpts.authProvider = stored?.tokens
-            ? new McpOAuthProvider(name, entry.config.url)
-            : McpOAuthProvider.forBackgroundProbe(name, entry.config.url)
+            ? new McpOAuthProvider(name, entry.config.url, undefined, undefined, entry.config.oauthClientName)
+            : McpOAuthProvider.forBackgroundProbe(name, entry.config.url, entry.config.oauthClientName)
         }
         transport = new StreamableHTTPClientTransport(new URL(entry.config.url), httpOpts) as unknown as Transport
       } else {

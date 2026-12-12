@@ -214,4 +214,57 @@ describe('applyMcpServerUpdate oauth patch semantics', () => {
     expect(serverCfg).not.toHaveProperty('headers')
     expect(savedCfg).not.toHaveProperty('oauth')
   })
+
+  it('keeps the configured oauth client name when the patch does not mention it', async () => {
+    const namedCfg: McpServerConfig = { ...oauthHttpCfg, oauthClientName: 'Claude Code' }
+    const namedManager = new McpManager()
+    await namedManager.addServer('srv', namedCfg)
+
+    const { serverCfg, error } = await applyMcpServerUpdate({
+      name: 'srv',
+      patch: { timeout: 30 },
+      existing: namedManager.getServer('srv')!,
+      persistedCfg: namedCfg,
+      mcpManager: namedManager,
+      save,
+    })
+
+    expect(error).toBeUndefined()
+    expect(serverCfg.oauthClientName).toBe('Claude Code')
+    expect(savedCfg?.oauthClientName).toBe('Claude Code')
+  })
+
+  it('replaces the oauth client name when the patch provides one', async () => {
+    const existing = manager.getServer('srv')!
+
+    const { serverCfg, error } = await applyMcpServerUpdate({
+      name: 'srv',
+      patch: { oauthClientName: 'Claude Code' },
+      existing,
+      persistedCfg: oauthHttpCfg,
+      mcpManager: manager,
+      save,
+    })
+
+    expect(error).toBeUndefined()
+    expect(serverCfg.oauthClientName).toBe('Claude Code')
+  })
+
+  it('drops the oauth client name when switching transport, like oauth itself', async () => {
+    const namedCfg: McpServerConfig = { ...oauthHttpCfg, oauthClientName: 'Claude Code' }
+    const namedManager = new McpManager()
+    await namedManager.addServer('srv', namedCfg)
+
+    const { serverCfg, error } = await applyMcpServerUpdate({
+      name: 'srv',
+      patch: { transport: 'stdio', command: 'node' },
+      existing: namedManager.getServer('srv')!,
+      persistedCfg: namedCfg,
+      mcpManager: namedManager,
+      save,
+    })
+
+    expect(error).toBeUndefined()
+    expect(serverCfg).not.toHaveProperty('oauthClientName')
+  })
 })

@@ -18,6 +18,7 @@ import {
   normalizeWorkflowScope,
 } from '../workflows/registry.js'
 import { executeWorkflow } from '../workflows/executor.js'
+import { isParameterSatisfied, withParameterDefaults } from '../../shared/workflow-params.js'
 
 /**
  * Run the orchestrator loop until done, blocked, or aborted.
@@ -59,10 +60,10 @@ export async function runOrchestrator(options: OrchestratorOptions): Promise<Orc
     throw new Error(`Workflow "${workflowId}" not found`)
   }
 
-  // Validate required params
-  const requiredParams = (workflow.metadata.parameters ?? []).filter((p) => p.required)
-  const suppliedParams = options.params ?? {}
-  const missing = requiredParams.filter((p) => !(p.id in suppliedParams))
+  // Apply declared defaults, then validate required params against the result
+  const parameters = workflow.metadata.parameters ?? []
+  const suppliedParams = withParameterDefaults(parameters, options.params ?? {})
+  const missing = parameters.filter((p) => !isParameterSatisfied(p, suppliedParams[p.id]))
   if (missing.length > 0) {
     const names = missing.map((p) => p.label || p.id).join(', ')
     throw new Error(`Missing required parameter${missing.length > 1 ? 's' : ''}: ${names}`)
@@ -73,5 +74,6 @@ export async function runOrchestrator(options: OrchestratorOptions): Promise<Orc
     workflow: workflow.metadata.id,
     subGroup: options.subGroup,
   })
-  return executeWorkflow(workflow, options, options.subGroup)
+  const executorOptions = Object.keys(suppliedParams).length > 0 ? { ...options, params: suppliedParams } : options
+  return executeWorkflow(workflow, executorOptions, options.subGroup)
 }

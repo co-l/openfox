@@ -31,13 +31,20 @@ export function Tooltip({
 
   const showTooltip = () => {
     if (!enabled) return
-    timerRef.current = setTimeout(() => {
+    const place = () => {
       if (triggerRef.current) {
         const rect = triggerRef.current.getBoundingClientRect()
         setCoords({ top: rect.top, left: rect.left + rect.width / 2 })
       }
       setVisible(true)
-    }, delay)
+    }
+    // delay === 0 shows the tooltip on the same tick instead of waiting for a
+    // timer — used where the native `title` delay would be too slow.
+    if (delay <= 0) {
+      place()
+      return
+    }
+    timerRef.current = setTimeout(place, delay)
   }
 
   const hideTooltip = () => {

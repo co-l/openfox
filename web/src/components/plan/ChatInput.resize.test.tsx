@@ -97,6 +97,7 @@ function chatProps(input: string) {
     setAutoScroll: vi.fn(),
     onOpenMessageSearch: vi.fn(),
     onOpenCommandsModal: vi.fn(),
+    onOpenScriptsModal: vi.fn(),
     onOpenWorkflowsModal: vi.fn(),
     onSelectWorkflow: vi.fn(),
     onSelectWorkflowWithSubGroup: vi.fn(),

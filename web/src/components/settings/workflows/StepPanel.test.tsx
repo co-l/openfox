@@ -14,6 +14,8 @@ const agentTypes: AgentInfo[] = [
 
 const templateVariables: TemplateVariable[] = [{ name: 'workdir', description: 'Working directory' }]
 
+const scripts = [{ id: 'jira-setup', name: 'Jira setup' }]
+
 function makeStep(overrides: Partial<WorkflowStep> = {}): WorkflowStep {
   return {
     id: 'reviews',
@@ -35,6 +37,7 @@ function renderPanel(step: WorkflowStep, onUpdate = vi.fn()) {
       step={step}
       isEntry={false}
       agentTypes={agentTypes}
+      scripts={scripts}
       transitionCount={0}
       templateVariables={templateVariables}
       onUpdate={onUpdate}
@@ -167,5 +170,95 @@ describe('StepPanel parallel step', () => {
     const next = onUpdate.mock.calls.at(-1)![0] as WorkflowStep
     expect(next.type).toBe('parallel')
     expect(next.children).toEqual([])
+  })
+})
+
+describe('StepPanel shell step script picker', () => {
+  afterEach(cleanup)
+
+  function shellStep(overrides: Partial<WorkflowStep> = {}): WorkflowStep {
+    return {
+      id: 'setup',
+      name: 'Jira setup',
+      type: 'shell',
+      phase: 'build',
+      command: '',
+      transitions: [],
+      ...overrides,
+    }
+  }
+
+  it('offers the stored scripts plus a "none" option', () => {
+    renderPanel(shellStep())
+    expect(screen.getByRole('option', { name: 'Jira setup' })).toBeTruthy()
+    expect(screen.getByRole('option', { name: 'None (inline command)' })).toBeTruthy()
+  })
+
+  it('sets scriptId when a script is picked', () => {
+    const { onUpdate } = renderPanel(shellStep())
+    const select = (screen.getAllByRole('combobox') as HTMLSelectElement[]).find((el) =>
+      Array.from(el.options).some((o) => o.value === 'jira-setup'),
+    )!
+    fireEvent.change(select, { target: { value: 'jira-setup' } })
+    expect((onUpdate.mock.calls.at(-1)![0] as WorkflowStep & { scriptId?: string }).scriptId).toBe('jira-setup')
+  })
+
+  it('clears scriptId when "none" is picked', () => {
+    const { onUpdate } = renderPanel(shellStep({ scriptId: 'jira-setup' } as Partial<WorkflowStep>))
+    const select = (screen.getAllByRole('combobox') as HTMLSelectElement[]).find((el) => el.value === 'jira-setup')!
+    fireEvent.change(select, { target: { value: '' } })
+    expect((onUpdate.mock.calls.at(-1)![0] as WorkflowStep & { scriptId?: string }).scriptId).toBeUndefined()
+  })
+
+  it('marks the inline command as ignored when a script is selected', () => {
+    renderPanel(shellStep({ scriptId: 'jira-setup' } as Partial<WorkflowStep>))
+    expect(screen.getByText(/ignored/)).toBeTruthy()
+  })
+})
+
+describe('StepPanel template variable tooltips', () => {
+  afterEach(cleanup)
+
+  it('shows the variable description instantly on hover instead of a native title', () => {
+    renderPanel(makeStep({ type: 'agent', agentId: 'builder', name: 'Implement' }))
+    const chip = screen.getAllByRole('button', { name: '{{workdir}}' })[0]!
+    expect(chip).not.toHaveAttribute('title')
+
+    fireEvent.mouseEnter(chip.closest('span')!)
+    expect(screen.getByRole('tooltip').textContent).toBe('Working directory')
+  })
+})
+
+describe('StepPanel description field', () => {
+  afterEach(cleanup)
+
+  it('shows the current description in an auto-growing textarea', () => {
+    renderPanel(makeStep({ type: 'agent', agentId: 'builder', name: 'Implement', description: 'Write the feature' }))
+    const field = screen.getByDisplayValue('Write the feature')
+    expect(field.tagName).toBe('TEXTAREA')
+    expect(field.className).toContain('overflow-hidden')
+  })
+
+  it('uses a textarea for the prompt and the command too', () => {
+    renderPanel(makeStep({ type: 'shell', command: 'npm run lint', description: 'Lint everything' }))
+    const areas = Array.from(document.querySelectorAll('textarea'))
+    expect(areas.length).toBeGreaterThanOrEqual(2)
+    expect(areas.every((a) => a.className.includes('overflow-hidden'))).toBe(true)
+  })
+
+  it('writes the description on the step', () => {
+    const { onUpdate } = renderPanel(makeStep({ type: 'agent', agentId: 'builder', name: 'Implement' }))
+    fireEvent.change(screen.getByPlaceholderText('Shown under the name in the diagram'), {
+      target: { value: 'Write the feature' },
+    })
+    const next = onUpdate.mock.calls.at(-1)![0] as WorkflowStep
+    expect(next.description).toBe('Write the feature')
+  })
+
+  it('clears the description when emptied', () => {
+    const { onUpdate } = renderPanel(makeStep({ description: 'old' }))
+    fireEvent.change(screen.getByPlaceholderText('Shown under the name in the diagram'), { target: { value: '' } })
+    const next = onUpdate.mock.calls.at(-1)![0] as WorkflowStep
+    expect(next.description).toBeUndefined()
   })
 })

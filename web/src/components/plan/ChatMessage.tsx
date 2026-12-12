@@ -9,6 +9,7 @@ import { WorkflowStartedCard } from './WorkflowStartedCard'
 import { MessageAttachments } from '../shared/MessageAttachments.js'
 import { AttachmentPreview } from '../shared/AttachmentPreview.js'
 import { AutoPromptCard } from './AutoPromptCard'
+import { ScriptRunCard } from './ScriptRunCard'
 import { CheckIcon, CopyIcon, EditSmallIcon, ReloadIcon } from '../shared/icons'
 import { useT } from '../../hooks/useT'
 import { replayMessage, forkSession, forkSessionErrorMessage } from '../../lib/api.js'
@@ -340,8 +341,16 @@ export const ChatMessage = memo(function ChatMessage({
     )
   }
 
+  if (message.messageKind === 'auto-prompt' && message.isSystemGenerated && message.metadata?.type === 'script') {
+    return <ScriptRunCard message={message} variant="command" />
+  }
+
   if (message.messageKind === 'auto-prompt' && message.isSystemGenerated) {
     return <AutoPromptCard message={message} />
+  }
+
+  if (message.messageKind === 'correction' && message.isSystemGenerated && message.metadata?.type === 'script') {
+    return <ScriptRunCard message={message} variant="output" />
   }
 
   if (message.messageKind === 'correction' && message.isSystemGenerated) {

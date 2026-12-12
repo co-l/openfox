@@ -276,7 +276,10 @@ export const ChatFeedItems = memo(function ChatFeedItems({
           )
         }
 
-        const skipAutoPrompt = !showAgentDefinitions && message.messageKind === 'auto-prompt'
+        // Script runs are real command output, not an injected agent definition —
+        // they stay visible even when definitions are hidden.
+        const isScriptRun = message.metadata?.type === 'script'
+        const skipAutoPrompt = !showAgentDefinitions && message.messageKind === 'auto-prompt' && !isScriptRun
         const skipWorkflow =
           !showWorkflowBars && (message.messageKind === 'workflow-started' || message.messageKind === 'task-completed')
         if (skipAutoPrompt || skipWorkflow) {

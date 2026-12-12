@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mkdir, writeFile, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, writeFile, rm, readFile, readdir, stat } from 'node:fs/promises'
+import { join, dirname } from 'node:path'
 import { tmpdir } from 'node:os'
 
 const TEST_DIR = join(tmpdir(), `openfox-config-test-${Date.now()}`)
@@ -93,6 +93,69 @@ describe('config', () => {
   })
 
   describe('saveGlobalConfig', () => {
+    it('writes atomically so readers never see a partial file', async () => {
+      const config = {
+        providers: [
+          {
+            id: 'test-123',
+            name: 'Test Provider',
+            url: 'http://localhost:8000/v1',
+            backend: 'vllm' as const,
+            models: [],
+            isActive: true,
+            createdAt: new Date().toISOString(),
+          },
+        ],
+        activeProviderId: 'test-123',
+      }
+
+      await saveGlobalConfig('production', config)
+
+      const configPath = join(TEST_DIR, 'production', 'config.json')
+      const raw = await readFile(configPath, 'utf8')
+      // A partial write would either truncate the JSON or leave a temp file behind.
+      expect(() => JSON.parse(raw)).not.toThrow()
+      const leftovers = (await readdir(dirname(configPath))).filter((f) => f.includes('.tmp'))
+      expect(leftovers).toEqual([])
+    })
+
+    it('replaces the file by rename so a reader never sees a truncated document', async () => {
+      const configPath = join(TEST_DIR, 'production', 'config.json')
+      await saveGlobalConfig('production', { providers: [], activeProviderId: 'first' })
+      const before = await stat(configPath)
+
+      await saveGlobalConfig('production', { providers: [], activeProviderId: 'second' })
+
+      const after = await stat(configPath)
+      // An in-place write keeps the inode; a rename installs a fresh file.
+      expect(after.ino).not.toBe(before.ino)
+      const parsed = JSON.parse(await readFile(configPath, 'utf8')) as { activeProviderId: string }
+      expect(parsed.activeProviderId).toBe('second')
+    })
+
+    it('survives concurrent saves without corrupting the file', async () => {
+      const make = (i: number) => ({
+        providers: [
+          {
+            id: `provider-${i}`,
+            name: `Provider ${i}`,
+            url: 'http://localhost:8000/v1',
+            backend: 'vllm' as const,
+            models: [],
+            isActive: true,
+            createdAt: new Date().toISOString(),
+          },
+        ],
+        activeProviderId: `provider-${i}`,
+      })
+
+      await Promise.all([1, 2, 3, 4, 5].map((i) => saveGlobalConfig('production', make(i))))
+
+      const raw = await readFile(join(TEST_DIR, 'production', 'config.json'), 'utf8')
+      const parsed = JSON.parse(raw) as { providers: Array<{ id: string }> }
+      expect(parsed.providers).toHaveLength(1)
+    })
+
     it('saves config with providers array', async () => {
       const config = {
         providers: [

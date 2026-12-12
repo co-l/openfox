@@ -126,6 +126,7 @@ describe('loadDefaultSkills', () => {
     expect(defaults.length).toBeGreaterThanOrEqual(1)
     expect(defaults.some((s) => s.metadata.id === 'browser')).toBe(true)
     expect(defaults.some((s) => s.metadata.id === 'workflows')).toBe(true)
+    expect(defaults.some((s) => s.metadata.id === 'scripts')).toBe(true)
   })
 })
 
@@ -510,7 +511,7 @@ describe('CRUD', () => {
   })
 
   it('should not delete built-in default skills', async () => {
-    for (const id of ['browser', 'workflows']) {
+    for (const id of ['browser', 'workflows', 'scripts']) {
       const result = await deleteSkill(tempDir, id)
       expect(result.success).toBe(false)
       expect(result.reason).toBe('Cannot delete built-in defaults')
@@ -581,5 +582,6 @@ describe('getDefaultSkillIds', () => {
     expect(ids.length).toBeGreaterThan(0)
     expect(ids).toContain('browser')
     expect(ids).toContain('workflows')
+    expect(ids).toContain('scripts')
   })
 })

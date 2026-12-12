@@ -93,11 +93,12 @@ agent-authored workflows because the file is reviewable and committable.
 | `metadata.description`   | string                | yes      | What the workflow does.                                                                      |
 | `metadata.version`       | string                | yes      | Semver-ish version string.                                                                   |
 | `metadata.color`         | string                | no       | Hex color for UI badges.                                                                     |
-| `metadata.parameters`    | `WorkflowParameter[]` | no       | User inputs requested at launch (see §6).                                                    |
+| `metadata.parameters`    | `WorkflowParameter[]` | no       | User inputs requested at launch (see §6.1).                                                  |
 | `entryStep`              | string                | yes      | ID of the step the workflow starts at.                                                       |
 | `settings.maxIterations` | number                | yes      | Hard cap on executor loop iterations. Exceeding it ⇒ `BLOCKED`. Default in the editor is 50. |
 | `steps`                  | `WorkflowStep[]`      | yes      | Non-empty. Order is display-only — execution follows transitions.                            |
 | `startCondition`         | `TransitionCondition` | no       | Gates workflow start on session metadata (default: `always`).                                |
+| `terminalPositions`      | `object`              | no       | Saved flow-diagram positions of the Start / Done pills. Omitted = automatic layout.          |
 
 ---
 
@@ -109,6 +110,8 @@ Every step shares these base fields:
 | ------------- | -------------- | -------- | -------------------------------------------------------------------------------------------------- |
 | `id`          | string         | yes      | Unique within the workflow. Referenced by `entryStep`, `goto`, `{{stepOutput.id}}`.                |
 | `name`        | string         | yes      | Display name.                                                                                      |
+| `description` | string         | no       | Short description shown under the name in the flow diagram card.                                   |
+| `position`    | `{x,y}`        | no       | Saved card position in the flow diagram (canvas units). Omitted = automatic column layout.         |
 | `phase`       | string         | yes      | Maps to the session phase for UI: `"build"`, `"verification"`, `"waiting"`, `"blocked"`, `"done"`. |
 | `transitions` | `Transition[]` | yes      | Evaluated **in order, first match wins**. See §4.                                                  |
 | `subGroup`    | string         | no       | Groups steps for running a subset in isolation. See §7.                                            |
@@ -180,10 +183,42 @@ Every step shares these base fields:
 ```
 
 - `command` runs in the session workdir and supports template variables (§6).
+- `scriptId` (optional) names a **stored script** — see §3.3.1. When set it wins over
+  `command` and the script's body is executed with this step's `timeout` /
+  `successExitCodes`.
 - **Result:** `"success"` if the exit code is in `successExitCodes`, else `"failure"`.
 - `stepOutput`: `stdout`, `stderr`, `exitCode` (string).
 - The command and its output (truncated to 10k chars) are echoed into the chat as system
   messages.
+
+#### 3.3.1 Stored scripts (`scriptId`)
+
+A **script** is a reusable shell command with no LLM involvement, stored as
+`{id}.script.md` (frontmatter = `id`, `name`, optional `description`/`timeout`;
+body = the command):
+
+- global: `{configDir}/scripts/`
+- project: `.openfox/scripts/` (committed — recommended)
+
+Scripts are managed from **More options → Scripts** in the chat composer, and can be
+launched directly from that panel or referenced from a workflow:
+
+```jsonc
+{
+  "id": "jira_setup",
+  "name": "Jira setup + assign",
+  "type": "shell",
+  "phase": "build",
+  "scriptId": "jira-setup",
+  "transitions": [{ "when": { "type": "step_result", "result": "success" }, "goto": "plan" }],
+}
+```
+
+- `command` is ignored when `scriptId` is present.
+- An unknown `scriptId` resolves to `result: "error"` (the workflow is not crashed).
+- Template variables in the script body are resolved like any inline command (§6).
+- Prefer a script over an `agent` step for anything deterministic — it costs no tokens
+  and cannot hallucinate.
 
 ### 3.4 `user` — pause for a human decision
 
@@ -379,9 +414,42 @@ against the previous step's output map:
 - **Parameters:** any `metadata.parameters` entry is collected at launch and injected as
   `{{paramId}}` in prompts/nudges/commands. Parameters resolve last and **cannot override**
   the built-in variables above. Example: the `review` workflow prompts the user for
-  `pr_number` and uses `{{pr_number}}` throughout.
+  `pr_number` and uses `{{pr_number}}` throughout. See §6.1 for typed parameters,
+  defaults and select option lists.
 - Deprecated aliases: `{{verifierFindings}}` → `{{stepOutput.content}}`,
   `{{previousStepOutput}}` → `{{stepOutput.stdout}}`.
+
+### 6.1 Parameters
+
+Each `metadata.parameters` entry declares one launch input:
+
+```jsonc
+{
+  "id": "branch", // template key: {{branch}}
+  "label": "Target branch", // shown in the launch modal
+  "description": "Branch to review", // optional helper text
+  "type": "text", // text | textarea | number | boolean | select
+  "defaultValue": "main", // optional, prefilled at launch
+  "options": ["main", "develop"], // select only
+  "required": true, // optional
+  "position": 0, // optional display order
+}
+```
+
+| `type`     | Launch widget | `defaultValue` semantics                                  |
+| ---------- | ------------- | --------------------------------------------------------- |
+| `text`     | single-line   | free text (default when `type` is omitted)                |
+| `textarea` | multi-line    | free text                                                 |
+| `number`   | numeric input | numeric string; non-numeric values are rejected           |
+| `boolean`  | toggle        | `"true"` / `"false"` (invalid values ignored)             |
+| `select`   | dropdown      | must be one of `options` (falls back to the first option) |
+
+- Every value is a **string**: booleans render as `true`/`false` and numbers in
+  decimal form, so `{{depth}}` substitutes verbatim.
+- Defaults are applied server-side at launch: supplied values win, otherwise the
+  declared default (or the first `options` entry for selects) is injected.
+- A `required` parameter counts as satisfied only with a non-empty value — a
+  default satisfies it, an empty string does not.
 
 ---
 
