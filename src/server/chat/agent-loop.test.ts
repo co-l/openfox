@@ -793,6 +793,36 @@ describe('runTopLevelAgentLoop compaction', () => {
       expect(chars(second!) / charsPerToken).toBeLessThanOrEqual(80_000 - 4_096 - 2_048)
     })
 
+    it('sizes the summary request on the window the backend reported, not the configured one', async () => {
+      // Live with Strata: OpenFox was configured for 524,288 tokens while the
+      // engine served 32,768. Sized on the configured window, the summary
+      // request kept its huge tool results and overflowed again, until the
+      // retries ran out and the turn stopped without an answer.
+      mockSessionManager = sessionManagerAt(60_000, 524_288)
+      const huge = `start${'z'.repeat(300_000)}end`
+      const getConversationMessages = vi.fn().mockResolvedValue([
+        { role: 'user', content: 'Read the files.', source: 'history' },
+        { role: 'tool', content: huge, source: 'history', toolCallId: 'call-1' },
+      ])
+      ;(consumeStreamGenerator as any)
+        .mockResolvedValueOnce(
+          failed(
+            'HTTP 400: {"error": {"type": "invalid_request_error", "message": "request exceeds the context window: prompt (85555 tokens) leaves no room to answer in the context (32768); requests are never truncated"}}',
+          ),
+        )
+        .mockResolvedValueOnce(ok('Summary.'))
+        .mockResolvedValue(ok('done'))
+
+      await runTopLevelAgentLoop(makeConfig({ getConversationMessages }), mockTurnMetrics)
+
+      const [first, second] = assembleRequestMock.mock.calls.map(
+        ([request]) => request.messages as Array<{ content: string }>,
+      )
+      const chars = (messages: Array<{ content: string }>) => messages.reduce((n, m) => n + m.content.length, 0)
+      const charsPerToken = chars(first!) / 85_555
+      expect(chars(second!) / charsPerToken).toBeLessThanOrEqual(32_768 - 4_096 - 2_048)
+    })
+
     it('counts the system prompt and tools when sizing the summary request', async () => {
       // The measured density used to be message characters per prompt token,
       // while the prompt also holds the system prompt and the tool definitions:

@@ -270,6 +270,13 @@ export async function runTopLevelAgentLoop(
   // the turn. Measured on every response, not only on overflows: when the
   // configured window is smaller than the backend's, nothing ever overflows.
   let measuredCharsPerToken: number | undefined
+  // The window the backend reported in an overflow error: the configured one can be
+  // larger than what the engine really serves (#468: 200,000 configured, 131,072 served).
+  let reportedWindowTokens: number | undefined
+  const compactionWindow = () => {
+    const configured = sessionManager.getCurrentModelContext(sessionId, config.mode)
+    return reportedWindowTokens !== undefined ? Math.min(configured, reportedWindowTokens) : configured
+  }
   // Characters of the request last sent: messages, system prompt and tools.
   let lastRequestChars: number | undefined
   // Characters of the last assembled system prompt and tool definitions. The
@@ -312,7 +319,7 @@ export async function runTopLevelAgentLoop(
   const startCompaction = () => {
     appendCompactionPrompt(sessionId, append, config.subAgentMetadata)
     compacting = true
-    const window = sessionManager.getCurrentModelContext(sessionId, config.mode)
+    const window = compactionWindow()
     const roundTokens = measuredCharsPerToken
       ? Math.ceil((pendingToolResultTokens * CHARS_PER_TOKEN) / measuredCharsPerToken)
       : pendingToolResultTokens
@@ -434,7 +441,7 @@ export async function runTopLevelAgentLoop(
               : !(message.role === 'assistant' && message.toolCalls?.some((call) => carried.toolCallIds.has(call.id))),
           )
         }
-        const window = sessionManager.getCurrentModelContext(sessionId, config.mode)
+        const window = compactionWindow()
         const charsPerToken = measuredCharsPerToken ?? CHARS_PER_TOKEN
         const estimate = measuredCharsPerToken
           ? Math.ceil((messageChars(requestMessages) + lastOverheadChars) / charsPerToken)
@@ -664,6 +671,7 @@ export async function runTopLevelAgentLoop(
       const measure = compactionMeasure()
       if (overflow && measure.threshold > 0 && contextRetryCount < MAX_CONTEXT_LENGTH_RETRIES) {
         contextRetryCount += 1
+        reportedWindowTokens = overflow.windowTokens
         // Always set: every attempt records its size before it is sent.
         if (lastRequestChars !== undefined) {
           // Messages lighter than our estimate (a heavy system prompt) keep the
