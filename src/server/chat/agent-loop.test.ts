@@ -823,6 +823,24 @@ describe('runTopLevelAgentLoop compaction', () => {
       expect(chars(second!) / charsPerToken).toBeLessThanOrEqual(32_768 - 4_096 - 2_048)
     })
 
+    it('leaves the history alone when the summary request is over its target by less than the safety margin', async () => {
+      // Live with Strata: an estimate 177 tokens over the target shortened a tool
+      // result in the middle of the history, so the engine re-read ~13,000 tokens
+      // to save 186. The margin still leaves the summary its full room.
+      mockSessionManager = sessionManagerAt(80_000 - 4_096 - 2_048 + 500)
+      const huge = 'w'.repeat(120_000)
+      const getConversationMessages = vi.fn().mockResolvedValue([
+        { role: 'user', content: 'Read the files.', source: 'history' },
+        { role: 'tool', content: huge, source: 'history', toolCallId: 'call-1' },
+      ])
+      ;(consumeStreamGenerator as any).mockResolvedValue(ok('Summary.'))
+
+      await runTopLevelAgentLoop(makeConfig({ initialCompacting: true, getConversationMessages }), mockTurnMetrics)
+
+      const sent = assembleRequestMock.mock.calls[0]![0].messages as Array<{ content: string }>
+      expect(sent[1]!.content).toBe(huge)
+    })
+
     it('counts the system prompt and tools when sizing the summary request', async () => {
       // The measured density used to be message characters per prompt token,
       // while the prompt also holds the system prompt and the tool definitions:

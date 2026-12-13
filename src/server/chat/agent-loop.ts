@@ -447,7 +447,10 @@ export async function runTopLevelAgentLoop(
           ? Math.ceil((messageChars(requestMessages) + lastOverheadChars) / charsPerToken)
           : compactionMeasure().tokens + (carried ? 0 : pendingToolResultTokens)
         const excess = estimate - (window - COMPACTION_SUMMARY_TOKENS - OUTPUT_RESERVE_TOKENS)
-        if (excess > 0) {
+        // Within the safety margin the summary keeps its full room: shortening a result
+        // in the middle of the history would make the backend re-read everything after
+        // it. A real overflow is measured by the backend and shortened on the retry.
+        if (excess > OUTPUT_RESERVE_TOKENS) {
           // fitToolResults counts CHARS_PER_TOKEN characters per token.
           const fitted = fitToolResults(requestMessages, Math.ceil((excess * charsPerToken) / CHARS_PER_TOKEN))
           requestMessages = fitted.messages
