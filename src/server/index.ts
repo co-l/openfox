@@ -50,6 +50,8 @@ import { createAgentRoutes } from './routes/agents.js'
 import { loadAllAgentsDefault, getTopLevelAgents } from './agents/registry.js'
 import { createWorkflowRoutes } from './routes/workflows.js'
 import { createScriptRoutes } from './routes/scripts.js'
+import { createAskRoutes } from './routes/ask.js'
+import { setServerBaseUrl } from './server-info.js'
 import { listAvailableWorkflows } from './workflows/registry.js'
 import { createOpenFoxMcpRouter, extractSessionToken } from './mcp/server/endpoint.js'
 import { buildOpenFoxMcpBootstrap } from './mcp/server/bootstrap.js'
@@ -3733,6 +3735,16 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
   )
   const wss = wssExports.wss
 
+  // Script question channel: `openfox ask` posts here and blocks until the
+  // human answers through the same registry the `ask_user` tool uses.
+  app.use(
+    '/api/ask',
+    createAskRoutes({
+      broadcastForSession: (sessionId, msg) => wssExports.broadcastForSession(sessionId, msg),
+      sessionExists: (sessionId) => sessionManager.getSession(sessionId) !== undefined,
+    }),
+  )
+
   // Point the plugin host at the live WebSocket broadcaster now that it exists.
   pluginHost.setBroadcaster((message) => wssExports.broadcastAll(message))
 
@@ -3938,6 +3950,7 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
           const addr = httpServer.address()
           const actualPort = typeof addr === 'object' && addr ? addr.port : listenPort
           setMcpOAuthServerPort(actualPort)
+          setServerBaseUrl(`http://127.0.0.1:${actualPort}`)
           mcpActualPort = actualPort
           // The /mcp endpoint is only reachable once we're listening, so start
           // MCP client connections now — a self-referencing server (OpenFox as

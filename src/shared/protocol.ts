@@ -201,6 +201,8 @@ export interface PendingQuestionPayload {
   question: string
   type: 'text' | 'confirm' | 'choice'
   options: ChoiceOption[] | undefined
+  /** Who asked: the agent (`ask_user` tool) or a running script. Defaults to `agent` when absent. */
+  source?: 'agent' | 'script'
 }
 
 export interface SessionStatePayload {
@@ -410,6 +412,8 @@ export interface ChatAskUserPayload {
   question: string
   type: 'text' | 'confirm' | 'choice' | undefined
   options: ChoiceOption[] | undefined
+  /** Who asked: the agent (`ask_user` tool) or a running script. Defaults to `agent` when absent. */
+  source?: 'agent' | 'script'
 }
 
 // Mode payloads

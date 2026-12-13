@@ -13,6 +13,11 @@ export interface ShellResult {
   success: boolean
 }
 
+export interface ShellOptions {
+  /** Extra environment variables merged into the child's environment. */
+  env?: Record<string, string>
+}
+
 /**
  * Execute a shell command with timeout and abort support.
  * Returns the exit code, stdout, and stderr.
@@ -22,6 +27,7 @@ export function executeShellCommand(
   cwd: string,
   timeout: number,
   signal?: AbortSignal,
+  options?: ShellOptions,
 ): Promise<ShellResult> {
   return new Promise((resolve, reject) => {
     if (checkAborted(signal)) {
@@ -29,7 +35,7 @@ export function executeShellCommand(
       return
     }
 
-    const proc = spawnShellProcess(command, cwd, signal)
+    const proc = spawnShellProcess(command, cwd, signal, false, options?.env)
     const stdoutChunks: Buffer[] = []
     const stderrChunks: Buffer[] = []
     let killed = false

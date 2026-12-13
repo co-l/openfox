@@ -1014,6 +1014,7 @@ export function handleServerMessage(
             question: payload.question,
             type: payload.type ?? 'text',
             options: payload.options ?? undefined,
+            ...(payload.source ? { source: payload.source } : {}),
           }
           return {
             ...pane,

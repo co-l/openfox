@@ -362,8 +362,9 @@ export function createChatAskUserMessage(
   question: string,
   type?: 'text' | 'confirm' | 'choice',
   options?: import('../../shared/protocol.js').ChoiceOption[],
+  source?: 'agent' | 'script',
 ): ServerMessage<ChatAskUserPayload> {
-  return createServerMessage('chat.ask_user', { callId, question, type, options })
+  return createServerMessage('chat.ask_user', { callId, question, type, options, ...(source ? { source } : {}) })
 }
 
 // Mode messages
@@ -639,7 +640,7 @@ export function storedEventToServerMessage(event: StoredEvent): ServerMessage | 
       // clients receive identical payloads on the live path AND on reload
       // (fold-state replay), preserving value/label/description end-to-end.
       const opts = normalizeAskOptions(data.options)
-      return createChatAskUserMessage(data.callId, data.question, data.type, opts)
+      return createChatAskUserMessage(data.callId, data.question, data.type, opts, data.source)
     }
 
     case 'pattern.retry': {

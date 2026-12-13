@@ -12,8 +12,13 @@ vi.mock('../workflows/shell.js', () => ({
   executeShellCommand: vi.fn(async () => ({ stdout: 'out\n', stderr: '', exitCode: 0, success: true })),
 }))
 
+vi.mock('./env.js', () => ({
+  buildScriptEnv: vi.fn(async () => ({})),
+}))
+
 import { runScriptInSession, SCRIPT_MESSAGE_COLOR } from './run.js'
 import { executeShellCommand } from '../workflows/shell.js'
+import { buildScriptEnv } from './env.js'
 
 function makeSessionManager() {
   const added: { content: string; messageKind?: string; metadata?: { type: string; name: string; color: string } }[] =
@@ -114,6 +119,20 @@ describe('runScriptInSession', () => {
       params: {},
     })
 
-    expect(vi.mocked(executeShellCommand)).toHaveBeenCalledWith('echo hi', '/tmp/wd', 5000)
+    expect(vi.mocked(executeShellCommand)).toHaveBeenCalledWith('echo hi', '/tmp/wd', 5000, undefined, undefined)
+  })
+
+  it('injects the script→server ask env when the server is listening', async () => {
+    vi.mocked(buildScriptEnv).mockResolvedValueOnce({
+      OPENFOX_SERVER_URL: 'http://127.0.0.1:10369',
+      OPENFOX_SESSION_ID: 's1',
+    })
+    const sm = makeSessionManager()
+
+    await runScriptInSession({ sessionManager: sm as never, sessionId: 's1', script, command: 'echo hi', params: {} })
+
+    expect(vi.mocked(executeShellCommand)).toHaveBeenCalledWith('echo hi', '/tmp/wd', 5000, undefined, {
+      env: { OPENFOX_SERVER_URL: 'http://127.0.0.1:10369', OPENFOX_SESSION_ID: 's1' },
+    })
   })
 })

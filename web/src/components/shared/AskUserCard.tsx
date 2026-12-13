@@ -1,10 +1,11 @@
-import { useState, useRef, useEffect, useCallback } from 'react'
+import { useEffect, useRef } from 'react'
 import type { ToolCall } from '@shared/types.js'
 import { normalizeAskOptions } from '@shared/ask-options.js'
-import { useSessionStore, usePendingQuestions, type PendingQuestion } from '../../stores/session'
+import { usePendingQuestions, type PendingQuestion } from '../../stores/session'
 import { shouldAutofocus } from '../../lib/device'
 import { useSessionScope } from '../../stores/session/session-scope'
 import { Markdown } from './Markdown'
+import { AskAnswerPrompt } from './AskAnswerPrompt'
 import { useT } from '../../hooks/useT'
 
 interface AskUserCardProps {
@@ -15,9 +16,6 @@ export function AskUserCard({ toolCall }: AskUserCardProps) {
   const t = useT()
   const sessionId = useSessionScope()
   const pendingQuestions = usePendingQuestions(sessionId)
-  const answerQuestion = useSessionStore((state) => state.answerQuestion)
-  const [answer, setAnswer] = useState('')
-  const inputRef = useRef<HTMLTextAreaElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
 
   const pendingQuestion: PendingQuestion | undefined = pendingQuestions.find((q) => q.callId === toolCall.id)
@@ -39,8 +37,9 @@ export function AskUserCard({ toolCall }: AskUserCardProps) {
   const isSkipped = resultText === '[user skipped]'
 
   useEffect(() => {
-    if (isPending && shouldAutofocus() && inputRef.current) {
-      inputRef.current.focus()
+    if (isPending && shouldAutofocus()) {
+      const focusable = containerRef.current?.querySelector<HTMLElement>('textarea')
+      focusable?.focus()
     }
   }, [isPending])
 
@@ -50,145 +49,21 @@ export function AskUserCard({ toolCall }: AskUserCardProps) {
     }
   }, [isPending])
 
-  const handleSubmit = useCallback(() => {
-    if (!pendingQuestion || !sessionId) return
-    answerQuestion(sessionId, pendingQuestion.callId, answer)
-  }, [pendingQuestion, answer, answerQuestion, sessionId])
-
-  const handleSkip = useCallback(() => {
-    if (!pendingQuestion || !sessionId) return
-    answerQuestion(sessionId, pendingQuestion.callId, '', true)
-  }, [pendingQuestion, answerQuestion, sessionId])
-
-  const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault()
-        handleSubmit()
-      }
-      if (e.key === 'Escape' && !e.shiftKey) {
-        e.preventDefault()
-        handleSkip()
-      }
-    },
-    [handleSubmit, handleSkip],
-  )
-
-  const handleOptionSelect = useCallback(
-    (option: string) => {
-      if (!pendingQuestion || !sessionId) return
-      answerQuestion(sessionId, pendingQuestion.callId, option)
-    },
-    [pendingQuestion, answerQuestion, sessionId],
-  )
-
-  const btnBase = 'px-3 py-1.5 text-xs font-medium rounded transition-colors'
-
   return (
     <div ref={containerRef} className="my-1">
       <div className="text-sm">
         <Markdown content={question} />
       </div>
 
-      {isPending && (
+      {isPending && pendingQuestion && (
         <div className="mt-2 border border-border rounded overflow-hidden">
           <div className="p-3 bg-primary space-y-2">
-            {type === 'confirm' ? (
-              <div className="flex gap-2">
-                <button
-                  onClick={() => handleOptionSelect('yes')}
-                  className={`${btnBase} flex-1 bg-accent-success/20 hover:bg-accent-success/30 text-accent-success border border-accent-success/30`}
-                >
-                  {t({ en: 'Yes', fr: 'Oui' })}
-                </button>
-                <button
-                  onClick={() => handleOptionSelect('no')}
-                  className={`${btnBase} flex-1 bg-accent-error/20 hover:bg-accent-error/30 text-accent-error border border-accent-error/30`}
-                >
-                  {t({ en: 'No', fr: 'Non' })}
-                </button>
-                <button
-                  onClick={handleSkip}
-                  className={`${btnBase} bg-bg-tertiary hover:bg-bg-tertiary/80 text-text-secondary border border-border`}
-                >
-                  {t({ en: 'Skip', fr: 'Passer' })}
-                </button>
-              </div>
-            ) : type === 'choice' && choiceOptions !== undefined && choiceOptions.length > 0 ? (
-              <>
-                <div className="flex flex-col gap-1.5">
-                  {choiceOptions.map((opt, index) => (
-                    <button
-                      key={index}
-                      onClick={() => handleOptionSelect(opt.value)}
-                      className={`${btnBase} text-left w-full bg-bg-tertiary hover:bg-accent-primary/20 text-text-primary border border-border hover:border-accent-primary/50`}
-                    >
-                      <span className="block font-medium">{opt.label}</span>
-                      {opt.description !== undefined && (
-                        <span className="block text-xs text-text-muted mt-0.5">{opt.description}</span>
-                      )}
-                    </button>
-                  ))}
-                </div>
-                <div className="flex gap-2">
-                  <textarea
-                    ref={inputRef}
-                    value={answer}
-                    onChange={(e) => setAnswer(e.target.value)}
-                    onKeyDown={handleKeyDown}
-                    placeholder={t({
-                      en: 'Or type your own answer... (Enter to submit)',
-                      fr: 'Ou saisissez votre propre réponse... (Entrée pour envoyer)',
-                    })}
-                    className="flex-1 min-h-[36px] max-h-[80px] px-2 py-1.5 bg-bg-tertiary border border-border rounded text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-accent-primary/50 resize-y"
-                    rows={1}
-                  />
-                  <button
-                    onClick={handleSubmit}
-                    disabled={!answer.trim()}
-                    className={`${btnBase} bg-accent-primary/25 hover:bg-accent-primary/40 text-text-primary disabled:opacity-50 disabled:cursor-not-allowed`}
-                  >
-                    {t({ en: 'Send', fr: 'Envoyer' })}
-                  </button>
-                  <button
-                    onClick={handleSkip}
-                    className={`${btnBase} bg-bg-tertiary hover:bg-bg-tertiary/80 text-text-secondary border border-border`}
-                  >
-                    {t({ en: 'Skip', fr: 'Passer' })}
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <textarea
-                  ref={inputRef}
-                  value={answer}
-                  onChange={(e) => setAnswer(e.target.value)}
-                  onKeyDown={handleKeyDown}
-                  placeholder={t({
-                    en: 'Type your answer here... (Enter to submit, Shift+Enter for new line)',
-                    fr: 'Saisissez votre réponse ici... (Entrée pour envoyer, Maj+Entrée pour une nouvelle ligne)',
-                  })}
-                  className="w-full min-h-[80px] px-3 py-2 bg-bg-tertiary border border-border rounded text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-accent-primary/50 resize-y"
-                  autoFocus={shouldAutofocus()}
-                />
-                <div className="flex justify-end gap-2">
-                  <button
-                    onClick={handleSkip}
-                    className={`${btnBase} bg-bg-tertiary hover:bg-bg-tertiary/80 text-text-secondary border border-border`}
-                  >
-                    {t({ en: 'Skip', fr: 'Passer' })}
-                  </button>
-                  <button
-                    onClick={handleSubmit}
-                    disabled={!answer.trim()}
-                    className={`${btnBase} bg-accent-primary/25 hover:bg-accent-primary/40 text-text-primary disabled:opacity-50 disabled:cursor-not-allowed`}
-                  >
-                    {t({ en: 'Send Answer', fr: 'Envoyer la réponse' })}
-                  </button>
-                </div>
-              </>
-            )}
+            <AskAnswerPrompt
+              pendingQuestion={pendingQuestion}
+              sessionId={sessionId ?? ''}
+              type={type}
+              choiceOptions={choiceOptions}
+            />
           </div>
         </div>
       )}

@@ -10,6 +10,8 @@ export interface SpawnShellOptions {
   cwd: string
   detached?: boolean
   stdio?: StdioOptions
+  /** Extra environment variables merged after `process.env` and the proxy vars. */
+  env?: Record<string, string>
 }
 
 export function spawnShell(command: string, options: SpawnShellOptions): ChildProcess {
@@ -31,7 +33,7 @@ export function spawnShell(command: string, options: SpawnShellOptions): ChildPr
   return spawn(shell.command, args, {
     ...(isCmd ? { windowsVerbatimArguments: true } : {}),
     cwd: options.cwd,
-    env: { ...process.env, ...proxyEnv },
+    env: { ...process.env, ...proxyEnv, ...options.env },
     stdio: options.stdio ?? ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
     // detached is only useful for Unix process-group semantics; on win32 it
@@ -41,6 +43,12 @@ export function spawnShell(command: string, options: SpawnShellOptions): ChildPr
   })
 }
 
-export function spawnShellProcess(command: string, cwd: string, _signal?: AbortSignal, detached = false): ChildProcess {
-  return spawnShell(command, { cwd, detached })
+export function spawnShellProcess(
+  command: string,
+  cwd: string,
+  _signal?: AbortSignal,
+  detached = false,
+  env?: Record<string, string>,
+): ChildProcess {
+  return spawnShell(command, { cwd, detached, ...(env ? { env } : {}) })
 }

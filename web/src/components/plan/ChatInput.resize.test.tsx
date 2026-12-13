@@ -26,6 +26,7 @@ vi.mock('../../stores/session', () => ({
     }),
   useIsRunning: () => false,
   useQueuedMessages: () => [],
+  usePendingQuestions: () => [],
 }))
 
 vi.mock('../../hooks/useScrolledSend', () => ({

@@ -5,6 +5,7 @@
 import { serverT } from '../i18n.js'
 import type { SessionManager } from '../session/index.js'
 import { executeShellCommand } from '../workflows/shell.js'
+import { buildScriptEnv } from './env.js'
 import type { ScriptDefinition } from './types.js'
 
 /** Colour used for script messages in the chat feed. */
@@ -64,7 +65,18 @@ export async function runScriptInSession(options: RunScriptOptions): Promise<Scr
   )
   appendMessage(sessionManager, sessionId, runningContent, 'auto-prompt')
 
-  const result = await executeShellCommand(command, workdir, script.metadata.timeout ?? 60_000)
+  // Scripts may ask the human a question mid-run (`openfox ask ...`). The
+  // helper needs the server URL, the target session and — when a password is
+  // set — a session token; nothing else is injected into the child.
+  const env = await buildScriptEnv(sessionId)
+
+  const result = await executeShellCommand(
+    command,
+    workdir,
+    script.metadata.timeout ?? 60_000,
+    undefined,
+    Object.keys(env).length > 0 ? { env } : undefined,
+  )
 
   const output = [result.stdout, result.stderr].filter(Boolean).join('\n').trim()
   const outputContent = output

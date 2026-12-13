@@ -17,6 +17,7 @@ import type { PromptHistoryItem } from '../../hooks/usePromptHistory'
 import { AttachmentPreview } from '../shared/AttachmentPreview.js'
 import { PromptHistoryList } from '../shared/PromptHistory.js'
 import { RunningIndicator } from '../shared/RunningIndicator'
+import { ScriptQuestionBanner } from '../shared/ScriptQuestionBanner'
 import { AutoScrollToggle } from '../shared/AutoScrollToggle'
 import { PauseIcon, PlayIcon, SearchIcon, SendIcon, StopIcon, XCloseIcon } from '../shared/icons'
 import { WorkflowBar } from './WorkflowBar'
@@ -742,6 +743,7 @@ export function ChatInput({
         }}
       >
         <form onSubmit={handleSubmit} className="p-2 @md:p-4 bg-secondary rounded-lg">
+          <ScriptQuestionBanner />
           <input
             ref={fileInputRef}
             type="file"

@@ -28,6 +28,7 @@ Commands:
   mcp              Print a paste-ready MCP client config for this server (asks for the password if set)
   install          Install a persistent OpenFox launcher (use --check to inspect)
   update           Update OpenFox to the latest version (use --channel to specify stable, pre-release, or dev)
+  ask              Ask the human a question (for scripts; reads $OPENFOX_SERVER_URL/$OPENFOX_SESSION_ID)
 
 Options:
   -p, --port <number>     Specify port (default: 10369 for prod, 10469 for dev)
@@ -54,6 +55,7 @@ Commandes :
   mcp             Afficher une configuration MCP prête à coller pour ce serveur (demande le mot de passe s’il est défini)
   install         Installer un lanceur OpenFox persistant (utiliser --check pour inspecter)
   update          Mettre OpenFox à jour vers la dernière version (utiliser --channel pour spécifier stable, pre-release ou dev)
+  ask             Poser une question à l’humain (pour les scripts ; lit $OPENFOX_SERVER_URL/$OPENFOX_SESSION_ID)
 
 Options :
   -p, --port <nombre>    Spécifier le port (défaut : 10369 pour prod, 10469 pour dev)
@@ -191,6 +193,13 @@ export async function runConfig(mode: Mode): Promise<void> {
 export async function runCli(options: { mode: Mode }): Promise<void> {
   const { mode } = options
   setCliMode(mode)
+
+  // `openfox ask` carries its own flags (-q/-o/--url/...), which the strict
+  // global parseArgs below would reject. Hand off before parsing.
+  if (process.argv[2] === 'ask') {
+    const { runAskCommand } = await import('./ask.js')
+    process.exit(await runAskCommand(process.argv.slice(3)))
+  }
 
   const { values, positionals } = parseArgs({
     options: {

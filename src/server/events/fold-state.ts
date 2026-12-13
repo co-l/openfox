@@ -336,12 +336,14 @@ export function foldSessionState(
           question: string
           type?: 'text' | 'confirm' | 'choice'
           options?: import('../../shared/protocol.js').ChoiceOption[]
+          source?: 'agent' | 'script'
         }
         pendingUserInput = {
           callId: data.callId,
           question: data.question,
           type: data.type,
           options: normalizeAskOptions(data.options),
+          ...(data.source ? { source: data.source } : {}),
         }
         break
       }

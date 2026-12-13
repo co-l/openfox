@@ -349,6 +349,7 @@ export type TurnEvent =
         question: string
         type: 'text' | 'confirm' | 'choice' | undefined
         options: import('../../shared/protocol.js').ChoiceOption[] | undefined
+        source?: 'agent' | 'script'
       }
     }
   | {
@@ -493,6 +494,7 @@ export interface PendingUserInput {
   // at the ask_user boundary; fold-state must mirror that so reload parity
   // is preserved end-to-end.
   options: import('../../shared/protocol.js').ChoiceOption[] | undefined
+  source?: 'agent' | 'script'
 }
 
 export interface TaskStats {

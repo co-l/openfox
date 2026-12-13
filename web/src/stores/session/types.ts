@@ -30,6 +30,8 @@ export interface PendingQuestion {
   question: string
   type: 'text' | 'confirm' | 'choice'
   options: ChoiceOption[] | undefined
+  /** Who asked: the agent (`ask_user` tool) or a running script. */
+  source?: 'agent' | 'script'
 }
 
 /** Live status of an LLM failure: backing off before a retry, or the window exhausted. */

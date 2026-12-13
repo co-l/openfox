@@ -4,6 +4,9 @@ import type { PendingQuestionPayload, ChoiceOption } from '../../shared/protocol
 import { normalizeAskOptions } from '../../shared/ask-options.js'
 import { createDeferred } from '../utils/async.js'
 
+/** Where a pending question comes from: the LLM (`ask_user`) or a script. */
+export type PendingQuestionSource = 'agent' | 'script'
+
 // Store pending questions by call ID
 const pendingQuestions = new Map<
   string,
@@ -15,6 +18,7 @@ const pendingQuestions = new Map<
     question: string
     type: 'text' | 'confirm' | 'choice'
     options: ChoiceOption[] | undefined
+    source: PendingQuestionSource
   }
 >()
 
@@ -88,6 +92,7 @@ export const askUserTool: Tool = {
       question,
       type,
       options,
+      source: 'agent',
     })
 
     throw new AskUserInterrupt(callId, question, type, options)
@@ -148,6 +153,39 @@ export function hasPendingQuestion(callId: string): boolean {
   return pendingQuestions.has(callId)
 }
 
+/**
+ * Register a question asked by an external process (a script) and return a
+ * `callId` plus the promise resolved when the human answers.
+ *
+ * This is deliberately the same registry `ask_user` uses: the pending question
+ * shows up in `getPendingQuestionsForSession`, is answered through the same
+ * `/api/sessions/:id/answer` route and `provideAnswer`, and is cleared the same
+ * way. Scripts simply reach the registry without being an LLM tool call.
+ */
+export function registerExternalQuestion(options: {
+  sessionId: string
+  question: string
+  type?: 'text' | 'confirm' | 'choice'
+  options?: ChoiceOption[] | undefined
+}): { callId: string; answer: Promise<string> } {
+  const callId = `script-${crypto.randomUUID()}`
+  const deferred = createDeferred<string>()
+  void deferred.promise.catch(() => {})
+
+  pendingQuestions.set(callId, {
+    promise: deferred.promise,
+    resolve: deferred.resolve,
+    reject: deferred.reject,
+    sessionId: options.sessionId,
+    question: options.question,
+    type: options.type ?? 'text',
+    options: options.options,
+    source: 'script',
+  })
+
+  return { callId, answer: deferred.promise }
+}
+
 export function awaitAnswer(callId: string): Promise<string> | null {
   const pending = pendingQuestions.get(callId)
   return pending?.promise ?? null
@@ -157,7 +195,13 @@ export function getPendingQuestionsForSession(sessionId: string): PendingQuestio
   const result: PendingQuestionPayload[] = []
   for (const [callId, pending] of pendingQuestions.entries()) {
     if (pending.sessionId === sessionId) {
-      result.push({ callId, question: pending.question, type: pending.type, options: pending.options })
+      result.push({
+        callId,
+        question: pending.question,
+        type: pending.type,
+        options: pending.options,
+        source: pending.source,
+      })
     }
   }
   return result
