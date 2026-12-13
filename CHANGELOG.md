@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.0.163 - 2026-12-12
+
+### Features
+
+- **Scripts can ask the human a question** — call `openfox ask --question "…" [--option A --option B]` from a running script and the question opens the same choice card the AI uses, then the answer is printed on stdout.
+- **Script questions render above the composer** — a banner shows the pending script question with its choice list, free-text box and Skip, without leaving the conversation feed.
+
+### Enhancements
+
+- **One question mechanism for agents and scripts** — script questions land in the same pending-question registry and answer endpoint as `ask_user`, so they behave identically.
+
 ## 2.0.162 - 2026-12-12
 
 ### Features
