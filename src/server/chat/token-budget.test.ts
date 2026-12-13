@@ -83,6 +83,16 @@ describe('promptOverflow', () => {
     ).toEqual({ promptTokens: 135000, windowTokens: 128000 })
   })
 
+  it('reads the gateway phrasing of #468, where the prompt alone leaves no room to answer', () => {
+    // Reported with a local Strata engine: recognized as a context error, but
+    // without the sizes the loop retried with a smaller maxTokens, forever.
+    expect(
+      promptOverflow(
+        'HTTP 400: {"error": {"type": "invalid_request_error", "message": "request exceeds the context window: prompt (135900 tokens) leaves no room to answer in the context (131072); requests are never truncated"}}',
+      ),
+    ).toEqual({ promptTokens: 135900, windowTokens: 131072 })
+  })
+
   it('is undefined when only the requested output overflows (a smaller maxTokens fixes it)', () => {
     expect(
       promptOverflow(

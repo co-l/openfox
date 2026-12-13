@@ -37,6 +37,10 @@ export function promptOverflow(
   // llama.cpp: request (88901 tokens) exceeds the available context size (81920 tokens)
   const llama = /request \((\d+) tokens\) exceeds the available context size \((\d+) tokens\)/i.exec(message)
   if (llama) return { promptTokens: Number(llama[1]), windowTokens: Number(llama[2]) }
+  // Gateways such as Strata (#468): request exceeds the context window: prompt (135900 tokens)
+  // leaves no room to answer in the context (131072); requests are never truncated
+  const gateway = /prompt \((\d+) tokens\) leaves no room to answer in the context \((\d+)/i.exec(message)
+  if (gateway) return { promptTokens: Number(gateway[1]), windowTokens: Number(gateway[2]) }
   // OpenAI-style: maximum context length is M tokens ... (N in the messages, ...)
   const window = /maximum context length is (\d+) tokens/i.exec(message)
   const prompt = /\((\d+) in the messages/i.exec(message)

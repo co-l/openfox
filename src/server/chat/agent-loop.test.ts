@@ -725,6 +725,24 @@ describe('runTopLevelAgentLoop compaction', () => {
       expect(compacted[0].data.summary).toBe('Summary of the work so far.')
     })
 
+    it('compacts on the gateway phrasing of #468 too', async () => {
+      mockSessionManager = sessionManagerAt(60_000)
+      ;(consumeStreamGenerator as any)
+        .mockResolvedValueOnce(
+          failed(
+            'LLMError: HTTP 400: {"error": {"type": "invalid_request_error", "message": "request exceeds the context window: prompt (135900 tokens) leaves no room to answer in the context (131072); requests are never truncated"}}',
+          ),
+        )
+        .mockResolvedValueOnce(ok('Summary of the work so far.'))
+        .mockResolvedValue(ok('done'))
+      const appendMock = vi.fn()
+
+      await runTopLevelAgentLoop(makeConfig({ append: appendMock }), mockTurnMetrics)
+
+      const events = appendMock.mock.calls.map(([event]) => event)
+      expect(events.filter((event: any) => event?.type === 'context.compacted')).toHaveLength(1)
+    })
+
     it('shortens the largest tool results so the summary request fits', async () => {
       mockSessionManager = sessionManagerAt(78_000)
       const huge = `start${'x'.repeat(120_000)}end`
