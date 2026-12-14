@@ -5,12 +5,22 @@ import {
   promptOverflow,
   fitToolResults,
   messageChars,
+  outputRoom,
   CHARS_PER_TOKEN,
   TOOL_MESSAGE_OVERHEAD_TOKENS,
 } from './token-budget.js'
 
 const LLAMA_CPP_OVERFLOW =
   'LLMError: HTTP 400: {"error":{"code":400,"message":"request (88901 tokens) exceeds the available context size (81920 tokens), try increasing it","type":"exceed_context_size_error","n_prompt_tokens":88901,"n_ctx":81920}}'
+
+// Captured live from Basalt v0.7.3 (qwen4-35b-a3b, context 262144). Basalt emits
+// this "+ max tokens" family instead of "leaves no room" whenever maxTokens > 0,
+// which is what OpenFox always sends.
+const BASALT_OVERFLOW_WITH_ROOM =
+  'request exceeds the context window: prompt (250023 tokens) + max tokens (14984) exceeds the context (262144); requests are never truncated. Send a smaller max_tokens (at most 12113 here), or start the server with --fit-max-tokens to shorten it to the room left'
+
+const BASALT_OVERFLOW_NO_ROOM =
+  'request exceeds the context window: prompt (360023 tokens) + max tokens (1) exceeds the context (262144); requests are never truncated. Send a smaller max_tokens (at most 0 here), or start the server with --fit-max-tokens to shorten it to the room left'
 
 describe('estimateToolResultTokens', () => {
   it('returns 0 for no tool messages', () => {
@@ -93,6 +103,18 @@ describe('promptOverflow', () => {
     ).toEqual({ promptTokens: 135900, windowTokens: 131072 })
   })
 
+  it('reads Basalt\'s "+ max tokens" overflow when the prompt alone leaves no room (at most 0)', () => {
+    // Basalt (a Strata fork) answers the same oversized prompt with this wording
+    // instead of "leaves no room" once maxTokens > 0, which is what OpenFox always
+    // sends. The "(at most 0 here)" hint is the prompt-alone signal; a positive
+    // hint is only the output budget (see outputRoom).
+    expect(promptOverflow(BASALT_OVERFLOW_NO_ROOM)).toEqual({ promptTokens: 360023, windowTokens: 262144 })
+  })
+
+  it('leaves a Basalt output-only overflow to the maxTokens reducer', () => {
+    expect(promptOverflow(BASALT_OVERFLOW_WITH_ROOM)).toBeUndefined()
+  })
+
   it('is undefined when only the requested output overflows (a smaller maxTokens fixes it)', () => {
     expect(
       promptOverflow(
@@ -101,6 +123,26 @@ describe('promptOverflow', () => {
     ).toBeUndefined()
     expect(promptOverflow('context window exceeded')).toBeUndefined()
     expect(promptOverflow(undefined)).toBeUndefined()
+  })
+})
+
+describe('outputRoom', () => {
+  it('reads the room Basalt reports for an output-only overflow', () => {
+    expect(outputRoom(BASALT_OVERFLOW_WITH_ROOM)).toBe(12113)
+  })
+
+  it('reports zero when the prompt alone leaves no room', () => {
+    expect(outputRoom(BASALT_OVERFLOW_NO_ROOM)).toBe(0)
+  })
+
+  it('is undefined for the "leaves no room" form and unrelated errors', () => {
+    expect(
+      outputRoom(
+        'request exceeds the context window: prompt (360023 tokens) leaves no room to answer in the context (262144); requests are never truncated',
+      ),
+    ).toBeUndefined()
+    expect(outputRoom(LLAMA_CPP_OVERFLOW)).toBeUndefined()
+    expect(outputRoom(undefined)).toBeUndefined()
   })
 })
 

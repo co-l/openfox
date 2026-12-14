@@ -19,6 +19,12 @@ export function estimateToolResultTokens(toolMessages: Array<Pick<RequestContext
 const CONTEXT_LENGTH_ERROR_PATTERN =
   /context\s*length|context_length|context window|context size|exceed_context_size|prompt (?:is )?too long/i
 
+// Basalt (a Strata fork): "request exceeds the context window: prompt (N tokens) + max
+// tokens (M) exceeds the context (C); ... Send a smaller max_tokens (at most R here)".
+// R is the output room left: R = 0 means the prompt alone does not fit.
+const BASALT_OVERFLOW =
+  /prompt \((\d+) tokens\) \+ max tokens \(\d+\) exceeds the context \((\d+)\)[\s\S]*?at most (\d+) here/i
+
 export function isContextLengthError(message: string | undefined): boolean {
   if (!message) return false
   return CONTEXT_LENGTH_ERROR_PATTERN.test(message)
@@ -41,6 +47,13 @@ export function promptOverflow(
   // leaves no room to answer in the context (131072); requests are never truncated
   const gateway = /prompt \((\d+) tokens\) leaves no room to answer in the context \((\d+)/i.exec(message)
   if (gateway) return { promptTokens: Number(gateway[1]), windowTokens: Number(gateway[2]) }
+  // Basalt (Strata fork): "prompt (N tokens) + max tokens (M) exceeds the context (C)
+  // ... (at most R here)". R = 0 means the prompt alone does not fit; a positive R
+  // means only the requested output overflows (see outputRoom).
+  const basalt = BASALT_OVERFLOW.exec(message)
+  if (basalt && Number(basalt[3]) === 0) {
+    return { promptTokens: Number(basalt[1]), windowTokens: Number(basalt[2]) }
+  }
   // OpenAI-style: maximum context length is M tokens ... (N in the messages, ...)
   const window = /maximum context length is (\d+) tokens/i.exec(message)
   const prompt = /\((\d+) in the messages/i.exec(message)
@@ -48,6 +61,17 @@ export function promptOverflow(
     return { promptTokens: Number(prompt[1]), windowTokens: Number(window[1]) }
   }
   return undefined
+}
+
+/**
+ * Output room the backend reports when only the requested maxTokens overflows
+ * (Basalt/Strata: "at most N here"), so the retry can ask for exactly what is
+ * left instead of halving blindly. Undefined when the message carries no hint.
+ */
+export function outputRoom(message: string | undefined): number | undefined {
+  if (!message) return undefined
+  const basalt = BASALT_OVERFLOW.exec(message)
+  return basalt ? Number(basalt[3]) : undefined
 }
 
 /** What a shortened tool result keeps of its start and end, at least. */
