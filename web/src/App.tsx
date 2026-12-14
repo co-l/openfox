@@ -225,11 +225,21 @@ function App() {
   // the config has been loaded — the unauthenticated login page must not fire
   // per-key settings requests (pre-login 401 noise). The batched warm-up below
   // fills these same keys after connect, so gating here costs nothing once in.
-  const themeSetting = useSetting(SETTINGS_KEYS.DISPLAY_THEME, '', configFetched).value
-  const userPresetsSetting = useSetting(SETTINGS_KEYS.DISPLAY_USER_PRESETS, '', configFetched).value
-  const followSystemSetting = useSetting(SETTINGS_KEYS.DISPLAY_FOLLOW_SYSTEM_THEME, '', configFetched).value
-  const customCssSetting = useSetting(SETTINGS_KEYS.DISPLAY_CUSTOM_CSS, '', configFetched).value
-  const showChangelogSetting = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_CHANGELOG_ON_UPDATE, '', configFetched).value
+  const themeSettingState = useSetting(SETTINGS_KEYS.DISPLAY_THEME, '', configFetched)
+  const userPresetsSettingState = useSetting(SETTINGS_KEYS.DISPLAY_USER_PRESETS, '', configFetched)
+  const followSystemSettingState = useSetting(SETTINGS_KEYS.DISPLAY_FOLLOW_SYSTEM_THEME, '', configFetched)
+  const customCssSettingState = useSetting(SETTINGS_KEYS.DISPLAY_CUSTOM_CSS, '', configFetched)
+  const showChangelogSettingState = useSetting(SETTINGS_KEYS.DISPLAY_SHOW_CHANGELOG_ON_UPDATE, '', configFetched)
+
+  const themeSetting = themeSettingState.value
+  const userPresetsSetting = userPresetsSettingState.value
+  const followSystemSetting = followSystemSettingState.value
+  const customCssSetting = customCssSettingState.value
+  const showChangelogSetting = showChangelogSettingState.value
+  // `''` means "not loaded yet" or "no server value" — never a real `false`.
+  // Comparing it against 'true' made the reconcile below fire a PUT, which
+  // refetched the key and looped forever.
+  const followSystemLoaded = !followSystemSettingState.loading && followSystemSetting !== ''
 
   useEffect(() => {
     if (configFetched && providers.length === 0) {
@@ -273,7 +283,7 @@ function App() {
       applyPreset('system')
     }
 
-    if (serverFollowSystem !== undefined) {
+    if (followSystemLoaded) {
       const currentFollowSystem = useThemeStore.getState().followSystemTheme
       if (currentFollowSystem !== (serverFollowSystem === 'true')) {
         setFollowSystemTheme(serverFollowSystem === 'true')
@@ -282,7 +292,7 @@ function App() {
 
     const cleanup = initSystemThemeListener()
     return () => cleanup()
-  }, [configFetched, themeSetting, userPresetsSetting, followSystemSetting])
+  }, [configFetched, themeSetting, userPresetsSetting, followSystemSetting, followSystemLoaded])
 
   // Inject custom CSS into a <style> tag
   useEffect(() => {

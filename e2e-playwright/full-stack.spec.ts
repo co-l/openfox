@@ -53,10 +53,22 @@ async function setupTestEnvironment(): Promise<TestContext> {
     server: { openBrowser: false },
   }
 
+  // The CLI resolves its config directory per platform (Application Support on
+  // macOS, APPDATA on Windows, XDG elsewhere), so writing only under
+  // XDG_CONFIG_HOME left `configFileExists` false on a Mac and the server
+  // started the interactive network setup instead of serving.
+  const globalConfigDirs =
+    process.platform === 'darwin'
+      ? [join(configDir, 'Library', 'Application Support', 'openfox')]
+      : process.platform === 'win32'
+        ? [join(configDir, 'AppData', 'Roaming', 'openfox')]
+        : [join(configDir, 'openfox')]
+
   const { writeFile, mkdir: mkd } = await import('node:fs/promises')
-  const prodConfigDir = join(configDir, 'openfox')
-  await mkd(prodConfigDir, { recursive: true })
-  await writeFile(join(prodConfigDir, 'config.json'), JSON.stringify(configJson, null, 2), 'utf-8')
+  for (const globalConfigDir of globalConfigDirs) {
+    await mkd(globalConfigDir, { recursive: true })
+    await writeFile(join(globalConfigDir, 'config.json'), JSON.stringify(configJson, null, 2), 'utf-8')
+  }
 
   const port = 10669 + (timestamp % 1000)
   const serverUrl = `http://localhost:${port}`
@@ -69,6 +81,8 @@ async function setupTestEnvironment(): Promise<TestContext> {
     HOME: configDir,
     XDG_CONFIG_HOME: configDir,
     XDG_DATA_HOME: configDir,
+    APPDATA: join(configDir, 'AppData', 'Roaming'),
+    LOCALAPPDATA: join(configDir, 'AppData', 'Local'),
     OPENFOX_PORT: String(port),
     OPENFOX_DB_PATH: ':memory:',
     OPENFOX_WORKDIR: workdir,
@@ -115,6 +129,19 @@ async function setupTestEnvironment(): Promise<TestContext> {
   if (!serverReady) {
     serverProcess.kill()
     throw new Error('Server failed to start within timeout')
+  }
+
+  // The server reaches the LLM over the machine's network. A corporate proxy
+  // configured through HTTP(S)_PROXY is honoured by curl and browsers but not
+  // by the server's own outbound fetch (Node ignores those variables), so
+  // forward it as the proxy setting — otherwise the agent request dies on DNS.
+  const outboundProxy = process.env['HTTPS_PROXY'] ?? process.env['HTTP_PROXY']
+  if (outboundProxy) {
+    await fetch(`${serverUrl}/api/settings/network.proxyUrl`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ value: outboundProxy }),
+    })
   }
 
   const cleanupFn = async () => {

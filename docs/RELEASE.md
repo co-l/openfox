@@ -16,16 +16,32 @@ package. Everything below still applies, with four differences:
 2. **Branches behind the channels** — `openfoxDistribution.branches` maps `stable` →
    `main`, `pre-release` → `pre-release`, `dev` → `develop`. A channel whose branch does not
    exist on the fork reports itself as unavailable instead of falling back to upstream.
-3. **`prepublishOnly` needs a reachable LLM** — it runs `build` + `verify:pack` +
-   `test:publish:e2e`. There is usually no local model server here, so publish with the
-   fork script, which points the full-stack test at your production provider:
+3. **CI publishes, because the account has 2FA** — a local `npm publish` fails with
+   `E403 ... Two-factor authentication or granular access token with bypass 2fa enabled`.
+   Create a Granular Access Token (scope `@jamesdadams`, Read and write, "bypass 2FA"),
+   store it as the `NPM_TOKEN` repository secret, then publish by pushing a tag:
 
    ```bash
-   npm run publish:fork 2>&1 | tail -10
+   npm version major            # or patch/minor; commits and tags vX.Y.Z
+   git push --follow-tags origin develop
    ```
 
-   `npm run publish:fork` is `OPENFOX_PUBLISH_E2E_LLM=prod npm publish`. To skip the
-   full-stack test entirely: `npm run build && npm run verify:pack && npm publish`.
+   `.github/workflows/publish.yml` runs typecheck, lint, format, duplicate check, unit
+   tests, build and `verify:pack`, then `npm publish --access public` and creates the
+   GitHub release. `workflow_dispatch` with `dry_run: true` runs everything except the
+   publish.
+
+   For a local dry run of the packaging steps:
+
+   ```bash
+   npm run build && npm run verify:pack && npm pack --dry-run
+   ```
+
+   The full-stack publish e2e (`npm run test:publish:e2e`) needs a reachable LLM and a
+   Playwright browser (`npx playwright install chromium`); point it at your production
+   provider with `OPENFOX_PUBLISH_E2E_LLM=prod`. When the machine reaches the LLM through
+   a corporate proxy, the spec forwards `HTTPS_PROXY`/`HTTP_PROXY` to the server's proxy
+   setting, because the Node server does not read those variables itself.
 
 4. **Version majors are the fork's own** — the fork is `3.x` while the official package is
    `2.x`, which keeps the fork "newer" than any official release so `openfox update` never
