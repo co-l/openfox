@@ -151,4 +151,28 @@ describe('syntax-highlighter', () => {
       expect(mod.getLanguageFromPath('C:\\Users\\me\\app\\main.rs')).toBe('rust')
     })
   })
+
+  describe('highlightCode robustness (streaming partial fences)', () => {
+    it('does not throw when the language is unknown (partial fence)', async () => {
+      mockLoadLanguage.mockResolvedValue(undefined)
+
+      const mod = await import('./syntax-highlighter')
+
+      // 'powers' is a truncated 'powershell' — not a bundled language.
+      const result = await mod.highlightCode('$ x = 1', 'powers')
+      expect(typeof result).toBe('string')
+    })
+
+    it('falls back to a plain <pre> when codeToHtml throws', async () => {
+      mockLoadLanguage.mockResolvedValue(undefined)
+      mockHighlighter.codeToHtml.mockImplementationOnce(() => {
+        throw new Error('Language `powers` not found, you may need to load it first')
+      })
+
+      const mod = await import('./syntax-highlighter')
+      const result = await mod.highlightCode('$ x = 1', 'powers-fallback-test')
+      expect(result).toContain('<pre')
+      expect(result).toContain('x = 1')
+    })
+  })
 })

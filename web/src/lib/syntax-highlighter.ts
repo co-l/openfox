@@ -133,20 +133,33 @@ function cacheKey(code: string, language: string, theme: string): string {
 }
 
 export async function highlightCode(code: string, language: string, theme = 'github-dark-default'): Promise<string> {
-  if (language !== 'text' && !loadedLanguages.has(language)) {
-    await loadLanguage(language)
+  // A streaming markdown fence can arrive truncated (e.g. "powers" while
+  // "powershell" is still being written). Only attempt to load/highlight a
+  // plausible, complete language token; otherwise fall back to plain text.
+  const safeLanguage = /^[a-z0-9][a-z0-9+#.-]*$/i.test(language) ? language : 'text'
+
+  if (safeLanguage !== 'text' && !loadedLanguages.has(safeLanguage)) {
+    await loadLanguage(safeLanguage)
   }
 
-  const key = cacheKey(code, language, theme)
+  const key = cacheKey(code, safeLanguage, theme)
   const cached = highlightCache.get(key)
   if (cached) return cached
 
-  const h = await getHighlighter()
-  const result = h.codeToHtml(code, {
-    lang: language,
-    theme,
-    transformers: [lineNumbersTransformer()],
-  })
+  let result: string
+  try {
+    const h = await getHighlighter()
+    result = h.codeToHtml(code, {
+      lang: safeLanguage,
+      theme,
+      transformers: [lineNumbersTransformer()],
+    })
+  } catch (error) {
+    // Never let highlighting throw: an unknown/partial language (ShikiError) or
+    // any other failure must degrade to uncoloured code, not break the UI.
+    console.warn(`Failed to highlight code (lang=${safeLanguage}), falling back to plain text:`, error)
+    return `<pre class="shiki-plain"><code>${escapeHtml(code)}</code></pre>`
+  }
 
   if (highlightCache.size >= CACHE_MAX) {
     const firstKey = highlightCache.keys().next().value
@@ -155,6 +168,15 @@ export async function highlightCode(code: string, language: string, theme = 'git
   highlightCache.set(key, result)
 
   return result
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
 }
 
 if (import.meta.hot) {
