@@ -7,8 +7,8 @@
     "access": "public"
   },
   "bin": {
-    "openfox": "./dist/cli/index.js",
-    "openfox-dev": "./dist/cli/dev.js"
+    "openfox": "dist/cli/index.js",
+    "openfox-dev": "dist/cli/dev.js"
   },
   "openfoxDistribution": {
     "package": "@james_d_adams/openfox",
