@@ -61,9 +61,13 @@ jobs:
       - name: Verify tarball
         run: npm run verify:pack
 
+      # The steps above already run the gate (typecheck, lint, format, duplicate,
+      # unit tests, build, verify:pack). `prepublishOnly` would repeat them and
+      # then drive the Playwright full-stack e2e, which needs a downloadable
+      # browser and a reachable LLM — neither is available on a stock runner.
       - name: Publish
         if: github.event_name == 'push' || inputs.dry_run == false
-        run: npm publish --access public
+        run: npm publish --access public --ignore-scripts
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
