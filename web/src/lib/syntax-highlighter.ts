@@ -7,6 +7,7 @@ let highlighter: Highlighter | null = null
 let highlighterPromise: Promise<Highlighter> | null = null
 const loadedLanguages = new Set<string>()
 const loadingPromises = new Map<string, Promise<void>>()
+const failedLanguages = new Set<string>()
 
 const coreLangs: Array<string> = [
   'typescript',
@@ -92,6 +93,10 @@ export async function getHighlighter() {
 export async function loadLanguage(lang: string): Promise<void> {
   if (loadedLanguages.has(lang)) return
 
+  // A language that failed to load before (a partial fence, an unknown name)
+  // will fail again: don't retry the dynamic import or warn on every chunk.
+  if (failedLanguages.has(lang)) return
+
   // Return existing promise if language is already being loaded
   if (loadingPromises.has(lang)) {
     return loadingPromises.get(lang)!
@@ -116,6 +121,7 @@ export async function loadLanguage(lang: string): Promise<void> {
         loadedLanguages.add(lang)
       }
     } catch (error) {
+      failedLanguages.add(lang)
       console.warn(`Failed to load language ${lang}:`, error)
     }
   })()
@@ -133,20 +139,35 @@ function cacheKey(code: string, language: string, theme: string): string {
 }
 
 export async function highlightCode(code: string, language: string, theme = 'github-dark-default'): Promise<string> {
-  if (language !== 'text' && !loadedLanguages.has(language)) {
+  // A streaming markdown fence can arrive truncated (e.g. "powers" while
+  // "powershell" is still being written). Skip the load attempt for tokens that
+  // are not even plausible language names; for the rest, highlight only with a
+  // language that actually loaded — a partial or unknown name loads nothing and
+  // degrades to plain text instead of throwing (ShikiError) mid-stream.
+  const plausible = /^[a-z0-9][a-z0-9+#.-]*$/i.test(language)
+  if (plausible && language !== 'text' && !loadedLanguages.has(language)) {
     await loadLanguage(language)
   }
+  const lang = plausible && loadedLanguages.has(language) ? language : 'text'
 
-  const key = cacheKey(code, language, theme)
+  const key = cacheKey(code, lang, theme)
   const cached = highlightCache.get(key)
   if (cached) return cached
 
-  const h = await getHighlighter()
-  const result = h.codeToHtml(code, {
-    lang: language,
-    theme,
-    transformers: [lineNumbersTransformer()],
-  })
+  let result: string
+  try {
+    const h = await getHighlighter()
+    result = h.codeToHtml(code, {
+      lang,
+      theme,
+      transformers: [lineNumbersTransformer()],
+    })
+  } catch (error) {
+    // Last-resort guard: highlighting must never throw — an unexpected failure
+    // degrades to uncoloured code instead of breaking the UI.
+    console.warn(`Failed to highlight code (lang=${lang}), falling back to plain text:`, error)
+    return `<pre class="shiki-plain"><code>${escapeHtml(code)}</code></pre>`
+  }
 
   if (highlightCache.size >= CACHE_MAX) {
     const firstKey = highlightCache.keys().next().value
@@ -157,12 +178,22 @@ export async function highlightCode(code: string, language: string, theme = 'git
   return result
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
     highlighter?.dispose()
     highlighter = null
     loadedLanguages.clear()
     loadingPromises.clear()
+    failedLanguages.clear()
   })
 }
 

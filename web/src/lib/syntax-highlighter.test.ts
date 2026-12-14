@@ -151,4 +151,51 @@ describe('syntax-highlighter', () => {
       expect(mod.getLanguageFromPath('C:\\Users\\me\\app\\main.rs')).toBe('rust')
     })
   })
+
+  describe('highlightCode robustness (streaming partial fences)', () => {
+    it('highlights a partial fence language as plain text instead of throwing', async () => {
+      const mod = await import('./syntax-highlighter')
+      mockHighlighter.codeToHtml.mockClear()
+
+      // 'powers' is a truncated 'powershell' — plausible, but nothing loads it.
+      const result = await mod.highlightCode('partial fence', 'powers')
+      expect(typeof result).toBe('string')
+      expect(mockHighlighter.codeToHtml).toHaveBeenCalledWith('partial fence', expect.objectContaining({ lang: 'text' }))
+    })
+
+    it('caches the plain-text result so streamed chunks do not re-highlight', async () => {
+      const mod = await import('./syntax-highlighter')
+      mockHighlighter.codeToHtml.mockClear()
+
+      const first = await mod.highlightCode('streamed chunk', 'powers')
+      const second = await mod.highlightCode('streamed chunk', 'powers')
+      expect(first).toBe(second)
+      expect(mockHighlighter.codeToHtml).toHaveBeenCalledTimes(1)
+    })
+
+    it('warns once about an unloadable language instead of on every streamed chunk', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        const mod = await import('./syntax-highlighter')
+        await mod.highlightCode('warn chunk 1', 'nope-lang')
+        await mod.highlightCode('warn chunk 2', 'nope-lang')
+        await mod.highlightCode('warn chunk 3', 'nope-lang')
+        const loadWarns = warn.mock.calls.filter((call) => String(call[0]).includes('Failed to load language'))
+        expect(loadWarns).toHaveLength(1)
+      } finally {
+        warn.mockRestore()
+      }
+    })
+
+    it('degrades to a plain <pre> when codeToHtml throws (last-resort guard)', async () => {
+      const mod = await import('./syntax-highlighter')
+      mockHighlighter.codeToHtml.mockImplementationOnce(() => {
+        throw new Error('ShikiError: Language not found')
+      })
+
+      const result = await mod.highlightCode('last resort', 'text')
+      expect(result).toContain('<pre')
+      expect(result).toContain('last resort')
+    })
+  })
 })
