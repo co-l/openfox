@@ -1108,7 +1108,12 @@ describe('SessionManager', () => {
       setAgentModelOverride('planner', { providerId: 'test-provider', model: 'dedicated-model' })
       const client = manager.createClientForAgent(session.id, 'planner')
       expect(client).toBe(mockDedicatedClient)
-      expect(mockProviderManager.createClient).toHaveBeenCalledWith('test-provider', 'dedicated-model', undefined)
+      expect(mockProviderManager.createClient).toHaveBeenCalledWith(
+        'test-provider',
+        'dedicated-model',
+        undefined,
+        undefined,
+      )
     })
 
     it('falls back to global client when provider not found', () => {
@@ -1132,14 +1137,14 @@ describe('SessionManager', () => {
       const session = manager.createSession(projectId, 'Test Session')
       setAgentModelOverride('verifier', { providerId: 'my-provider', model: 'my-model' })
       manager.createClientForAgent(session.id, 'verifier')
-      expect(mockProviderManager.createClient).toHaveBeenCalledWith('my-provider', 'my-model', undefined)
+      expect(mockProviderManager.createClient).toHaveBeenCalledWith('my-provider', 'my-model', undefined, undefined)
     })
 
     it('passes the override reasoningEffort through to createClient', () => {
       const session = manager.createSession(projectId, 'Test Session')
       setAgentModelOverride('verifier', { providerId: 'my-provider', model: 'my-model', reasoningEffort: 'high' })
       manager.createClientForAgent(session.id, 'verifier')
-      expect(mockProviderManager.createClient).toHaveBeenCalledWith('my-provider', 'my-model', 'high')
+      expect(mockProviderManager.createClient).toHaveBeenCalledWith('my-provider', 'my-model', 'high', undefined)
     })
 
     it('a session-pinned effort wins over the override reasoningEffort', () => {
@@ -1147,7 +1152,7 @@ describe('SessionManager', () => {
       manager.setSessionPinnedEffort(session.id, 'max')
       setAgentModelOverride('verifier', { providerId: 'my-provider', model: 'my-model', reasoningEffort: 'low' })
       manager.createClientForAgent(session.id, 'verifier')
-      expect(mockProviderManager.createClient).toHaveBeenCalledWith('my-provider', 'my-model', 'max')
+      expect(mockProviderManager.createClient).toHaveBeenCalledWith('my-provider', 'my-model', 'max', undefined)
     })
   })
 

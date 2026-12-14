@@ -332,21 +332,22 @@ unchanged.
 
 ## 7. Extension points summary
 
-| Capability      | Registry method(s)                                       | Surfaces in                                  |
-| --------------- | -------------------------------------------------------- | -------------------------------------------- |
-| `providers`     | `registerAuth`, `registerTransport`, `registerPreset`    | Provider setup wizard, agent loop            |
-| `models`        | `registerModelMetadataProvider`                          | Model picker, `/api/providers`               |
-| `tools`         | `registerTool`                                           | Agent tool list, Settings → Tools            |
-| `commands`      | `registerCommand`                                        | Slash commands, Commands settings            |
-| `skills`        | `registerSkillSource`                                    | Skill discovery (`source: 'plugin'`)         |
-| `settings`      | `registerSettings`                                       | Plugins tab auto-form                        |
-| `ui`            | `registerUiAction`, `registerUiBadge`, `registerUiPanel` | Header, session, message, composer slots     |
-| `hooks`         | `registerHook`                                           | Background (observational)                   |
-| `workflows`     | `registerTransitionHandler`                              | Workflow `when: custom` transitions          |
-| `rpc`           | `registerRpc`                                            | `POST /api/plugins/<id>/rpc/<method>`        |
-| `assets`        | `registerAsset`                                          | `/api/plugins/<id>/assets/<path>`            |
-| `transforms`    | `registerMessageTransform`                               | Pre-LLM stream message pipeline (agent loop) |
-| `notifications` | `context.notify`                                         | Toasts, bell, notification center            |
+| Capability      | Registry method(s)                                       | Surfaces in                                         |
+| --------------- | -------------------------------------------------------- | --------------------------------------------------- |
+| `providers`     | `registerAuth`, `registerTransport`, `registerPreset`    | Provider setup wizard, agent loop                   |
+| `models`        | `registerModelMetadataProvider`                          | Model picker, `/api/providers`                      |
+| `tools`         | `registerTool`                                           | Agent tool list, Settings → Tools                   |
+| `commands`      | `registerCommand`                                        | Slash commands, Commands settings                   |
+| `skills`        | `registerSkillSource`                                    | Skill discovery (`source: 'plugin'`)                |
+| `settings`      | `registerSettings`                                       | Plugins tab auto-form                               |
+| `ui`            | `registerUiAction`, `registerUiBadge`, `registerUiPanel` | Header, session, message, composer slots            |
+| `hooks`         | `registerHook`                                           | Background (observational)                          |
+| `workflows`     | `registerTransitionHandler`                              | Workflow `when: custom` transitions                 |
+| `workflowSteps` | `registerWorkflowStepType`                               | Workflow editor step types (`type: 'plugin'` steps) |
+| `rpc`           | `registerRpc`                                            | `POST /api/plugins/<id>/rpc/<method>`               |
+| `assets`        | `registerAsset`                                          | `/api/plugins/<id>/assets/<path>`                   |
+| `transforms`    | `registerMessageTransform`                               | Pre-LLM stream message pipeline (agent loop)        |
+| `notifications` | `context.notify`                                         | Toasts, bell, notification center                   |
 
 ## 8. Where to look next
 

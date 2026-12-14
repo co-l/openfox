@@ -170,7 +170,13 @@ export async function executeSubAgent(options: SubAgentExecutionOptions): Promis
     // A session-pinned effort ("Keep current reasoning effort") wins over the
     // sub-agent override's own effort, mirroring the top-level agent path.
     const pinnedEffort = session.providerPinnedEffort ?? undefined
-    const resolved = resolveLLMClientForAgent(subAgentType, parentLlmClient, effectiveProviderManager, pinnedEffort)
+    const resolved = resolveLLMClientForAgent(
+      subAgentType,
+      parentLlmClient,
+      effectiveProviderManager,
+      pinnedEffort,
+      agentDef.metadata.config,
+    )
     if (resolved.usedOverride && resolved.override) {
       hasOverride = true
       llmClient = resolved.client

@@ -1,6 +1,7 @@
 import type { ToolResult, StatsIdentity, DangerLevel } from '../../shared/types.js'
 export type { ToolResult } from '../../shared/types.js'
 import type { ServerMessage } from '../../shared/protocol.js'
+import type { PluginToolAvailabilityContext } from '../../plugin/index.js'
 import type { LLMToolDefinition } from '../llm/types.js'
 import type { LspManagerInterface } from '../lsp/types.js'
 import type { SessionManager } from '../session/manager.js'
@@ -33,6 +34,8 @@ export interface Tool {
   execute: (args: Record<string, unknown>, context: ToolContext) => Promise<ToolResult>
   permittedActions?: string[] // Actions this tool supports for granular permissions
   mcpServer?: string
+  /** Runtime availability gate (plugin tools). Hides the tool when it returns false. */
+  available?: (context: PluginToolAvailabilityContext) => boolean
 }
 
 export interface ToolRegistry {

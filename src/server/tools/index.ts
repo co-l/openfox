@@ -1,6 +1,7 @@
 import type { ToolResult } from '../../shared/types.js'
 import type { Tool, ToolRegistry, ToolContext } from './types.js'
 import type { AgentDefinition } from '../agents/types.js'
+import type { PluginToolAvailabilityContext } from '../../plugin/index.js'
 import { getSessionDisabledServers } from '../mcp/session-overrides.js'
 import { readFileTool } from './read.js'
 import { describeImageTool } from './describe-image.js'
@@ -22,6 +23,7 @@ import { webSearchTool } from './web-search.js'
 import { workspaceTool } from './workspace.js'
 import { projectTasksTool } from './project-tasks.js'
 import { computeEffectiveTools } from './tool-policy.js'
+import { getSession } from '../db/sessions.js'
 import { logger } from '../utils/logger.js'
 
 // ============================================================================
@@ -309,11 +311,78 @@ export function setPluginTools(tools: Tool[]): void {
   pluginToolsOverride = tools
 }
 
-function getAllToolsMap(): Map<string, Tool> {
+/**
+ * Every plugin tool, gated or not, with its current availability for a session.
+ * Used by pickers (Settings → Agents) that must show a project-gated tool even
+ * where it is currently hidden, annotated instead of silently omitted.
+ */
+export function listPluginToolsWithAvailability(
+  context?: PluginToolAvailabilityContext,
+): { tool: Tool; available: boolean }[] {
+  const gateContext: PluginToolAvailabilityContext = context ?? {}
+  return pluginToolsOverride.map((tool) => ({ tool, available: isPluginToolAvailable(tool, gateContext) }))
+}
+
+/**
+ * Evaluate a plugin tool's availability gate. A gate that throws is logged and
+ * treated as hidden: one misbehaving plugin must never fail a tool listing and
+ * with it the whole turn.
+ */
+function isPluginToolAvailable(tool: Tool, context: PluginToolAvailabilityContext): boolean {
+  if (!tool.available) return true
+  try {
+    return tool.available(context) !== false
+  } catch (error) {
+    logger.warn('Plugin tool availability gate threw; hiding the tool', {
+      tool: tool.name,
+      error: error instanceof Error ? error.message : String(error),
+    })
+    return false
+  }
+}
+
+function getAllToolsMap(context?: PluginToolAvailabilityContext): Map<string, Tool> {
   const builtInEntries: [string, Tool][] = getBuiltInTools().map((t) => [t.name, t])
   const mcpEntries: [string, Tool][] = mcpToolsOverride.map((t) => [t.name, t])
-  const pluginEntries: [string, Tool][] = pluginToolsOverride.map((t) => [t.name, t])
+  const gateContext: PluginToolAvailabilityContext = context ?? {}
+  const pluginEntries: [string, Tool][] = pluginToolsOverride
+    .filter((tool) => isPluginToolAvailable(tool, gateContext))
+    .map((t) => [t.name, t])
   return new Map<string, Tool>([...builtInEntries, ...mcpEntries, ...pluginEntries])
+}
+
+/**
+ * Resolve the project a session belongs to, so plugin tool gates can read
+ * project-scoped settings. Returns undefined outside a project (or on any
+ * database hiccup) — a gate must never fail a tool listing.
+ */
+function lookupSessionProjectId(sessionId: string): string | undefined {
+  try {
+    return getSession(sessionId)?.projectId ?? undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Availability context for a session: the session id, its project, and the
+ * workdir the tools run in. Everything a gate may legitimately need.
+ */
+export function toolAvailabilityContext(sessionId?: string): PluginToolAvailabilityContext {
+  if (!sessionId) return {}
+  const projectId = lookupSessionProjectId(sessionId)
+  let workdir: string | undefined
+  try {
+    const session = getSession(sessionId)
+    workdir = session?.workdir ?? undefined
+  } catch {
+    workdir = undefined
+  }
+  return {
+    sessionId,
+    ...(projectId ? { projectId } : {}),
+    ...(workdir ? { workdir } : {}),
+  }
 }
 
 /**
@@ -355,8 +424,8 @@ function addReturnValueToAllowedTools(allowedTools: string[]): string[] {
  * Sub-agents automatically get return_value added.
  * Supports granular permissions: "criterion:pass,fail"
  */
-export function getToolRegistryForSubAgent(toolNames: string[]): ToolRegistry {
-  const allTools = getAllToolsMap()
+export function getToolRegistryForSubAgent(toolNames: string[], sessionId?: string): ToolRegistry {
+  const allTools = getAllToolsMap(toolAvailabilityContext(sessionId))
   const tools: Tool[] = []
 
   // Parse granular tool permissions
@@ -397,12 +466,12 @@ export function getToolRegistryForSubAgent(toolNames: string[]): ToolRegistry {
  */
 export function getToolRegistryForAgent(agentDef: AgentDefinition, sessionId?: string): ToolRegistry {
   if (agentDef.metadata.subagent) {
-    return getToolRegistryForSubAgent(agentDef.metadata.allowedTools)
+    return getToolRegistryForSubAgent(agentDef.metadata.allowedTools, sessionId)
   }
 
   // Top-level agents: return ALL tool definitions for vLLM cache consistency
   // but enforce the agent's allowedTools for execution permission
-  const allTools = getAllToolsMap()
+  const allTools = getAllToolsMap(toolAvailabilityContext(sessionId))
   const tools: Tool[] = []
 
   // Get session-level MCP disabled servers to filter out

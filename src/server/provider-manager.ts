@@ -428,7 +428,12 @@ export interface ModelSettingsUpdate {
 
 export interface ProviderManager {
   getProviders(): Provider[]
-  createClient(providerId: string, model: string, reasoningEffort?: string): LLMClientWithModel | undefined
+  createClient(
+    providerId: string,
+    model: string,
+    reasoningEffort?: string,
+    agentConfig?: Record<string, unknown>,
+  ): LLMClientWithModel | undefined
   resolveModel(providerId: string, model?: string): string | undefined
   getActiveProvider(): Provider | undefined
   getActiveProviderId(): string | undefined
@@ -620,11 +625,16 @@ export function createProviderManager(config: Config, options: ProviderManagerOp
     return provider.models.find((m) => m.selected)?.id ?? provider.models[0]?.id ?? requestedModel ?? 'auto'
   }
 
-  function createClientForProvider(provider: Provider, model?: string, reasoningEffort?: string): LLMClientWithModel {
+  function createClientForProvider(
+    provider: Provider,
+    model?: string,
+    reasoningEffort?: string,
+    agentConfig?: Record<string, unknown>,
+  ): LLMClientWithModel {
     const resolvedModel = resolveProviderModel(provider, model)
     const transport = options.adapters?.getTransport(resolveTransportAdapter(provider))
     return transport
-      ? createTransportLLMClient(provider, resolvedModel, transport, reasoningEffort)
+      ? createTransportLLMClient(provider, resolvedModel, transport, reasoningEffort, agentConfig)
       : createLLMClient(createConfigForProvider(provider, resolvedModel, reasoningEffort), resolveBackend(provider))
   }
 
@@ -652,9 +662,9 @@ export function createProviderManager(config: Config, options: ProviderManagerOp
   }
 
   return {
-    createClient(providerId: string, model: string, reasoningEffort?: string) {
+    createClient(providerId: string, model: string, reasoningEffort?: string, agentConfig?: Record<string, unknown>) {
       const provider = providers.find((p) => p.id === providerId)
-      return provider ? createClientForProvider(provider, model, reasoningEffort) : undefined
+      return provider ? createClientForProvider(provider, model, reasoningEffort, agentConfig) : undefined
     },
 
     resolveModel(providerId: string, model?: string) {
@@ -1123,6 +1133,13 @@ export function createProviderManager(config: Config, options: ProviderManagerOp
 
       // Preserve user-set models even if backend fetch fails or returns empty
       const userModels = provider.models.filter((m) => m.source === 'user')
+      // `selected` is user intent that survives a re-fetch even when the model
+      // comes from the catalog (`source: 'backend'`), e.g. a transport-adapter
+      // provider exposing several pickable models. Read it from the stored list
+      // so the merge below cannot drop it.
+      const selectedById = new Map(
+        provider.models.filter((m) => m.selected === true).map((m) => [normalizeModelId(m.id), true]),
+      )
       logger.info('refreshProviderModels', {
         providerId,
         userModelsCount: userModels.length,
@@ -1149,10 +1166,16 @@ export function createProviderManager(config: Config, options: ProviderManagerOp
 
       providerStatus.set(providerId, 'connected')
 
-      const updatedModels = mergeModelsWithUserOverrides(
+      const mergedModels = mergeModelsWithUserOverrides(
         modelsWithContext,
         userModels,
         !resolveTransportAdapter(provider),
+      )
+      // Re-apply `selected` for catalog models: the merge only sees `source:
+      // 'user'` entries, so a backend-sourced model would otherwise lose the
+      // flag the model picker relies on to display it.
+      const updatedModels = mergedModels.map((m) =>
+        selectedById.has(normalizeModelId(m.id)) && m.selected === undefined ? { ...m, selected: true } : m,
       )
       providers = providers.map((p) => (p.id === providerId ? { ...p, models: updatedModels } : p))
 

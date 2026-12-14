@@ -18,7 +18,11 @@ export function useMessageContextMenu(message: Message, onCopy: () => void, onFo
       return {
         label: localize(action.label),
         icon: <Icon className="w-4 h-4" />,
-        onClick: () => void activatePluginAction(action.pluginId, action.onActivate, { messageId: message.id }),
+        onClick: () =>
+          void activatePluginAction(action.pluginId, action.onActivate, {
+            messageId: message.id,
+            messageContent: message.content,
+          }),
       }
     })
   return [

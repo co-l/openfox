@@ -12,6 +12,7 @@ export function createTransportLLMClient(
   modelId: string,
   transport: ProviderTransportAdapter,
   reasoningEffort?: string,
+  agentConfig?: Record<string, unknown>,
 ): LLMClientWithModel {
   let model = modelId
   const effort = reasoningEffort
@@ -43,6 +44,7 @@ export function createTransportLLMClient(
       catalogModel: model,
       ...(configured?.requestBody && { requestBody: configured.requestBody }),
       ...(provider.credentialRef && { credentialRef: provider.credentialRef }),
+      ...(agentConfig ? { agentConfig } : {}),
     }
   }
 

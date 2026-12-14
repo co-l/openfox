@@ -113,7 +113,7 @@ export const callSubAgentTool: Tool = {
     try {
       // Build tool registry from the agent definition's allowedTools list
       const { getToolRegistryForAgent } = await import('../tools/index.js')
-      const toolRegistry = getToolRegistryForAgent(agentDef)
+      const toolRegistry = getToolRegistryForAgent(agentDef, sessionId)
 
       const turnMetrics = new TurnMetrics()
 

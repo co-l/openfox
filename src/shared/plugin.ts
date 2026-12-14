@@ -17,6 +17,8 @@ export type PluginCapability =
   | 'dangerLevels'
   | 'vcs'
   | 'thinkingGuards'
+  | 'workflowSteps'
+  | 'agentTypes'
 
 export type PluginSlotName =
   | 'header.actions'
@@ -326,6 +328,8 @@ export interface PluginUiContributions {
   sections: PluginUiSection[]
   components: PluginUiComponent[]
   overrides: PluginUiOverride[]
+  workflowStepTypes?: PluginWorkflowStepTypeView[]
+  agentTypes?: PluginAgentTypeView[]
   settingsTabs: PluginSettingsTab[]
   dangerLevels?: PluginDangerLevelView[]
 }
@@ -351,6 +355,11 @@ export type PluginSettingValue = string | number | boolean
 export interface PluginSettingsOption {
   value: string
   label: LocalizedString
+  /**
+   * Extra explanation shown behind a "i" affordance next to this option, so a
+   * user can see what picking it actually does before choosing.
+   */
+  hint?: LocalizedString
 }
 
 export interface PluginSettingsField {
@@ -366,6 +375,11 @@ export interface PluginSettingsField {
   required?: boolean
   secret?: boolean
   placeholder?: string
+  /**
+   * Where the value lives: `global` (default) or `project`. A `project` field
+   * resolves through the current project, so one setting can differ per repo
+   * (e.g. "let the AI call this tool" enabled in one project only).
+   */
   scope?: PluginSettingScope
   parentKey?: string
   width?: 'full' | 'half'
@@ -480,6 +494,149 @@ export interface PluginVcsDiffFile {
   deletions?: number
 }
 
+export interface PluginWorkflowStepParameterOption {
+  value: string
+  label: LocalizedString
+  /** Extra explanation surfaced behind a "i" affordance next to the option. */
+  hint?: LocalizedString
+}
+
+export interface PluginWorkflowStepParameter {
+  key: string
+  label: LocalizedString
+  type: 'text' | 'textarea' | 'number' | 'boolean' | 'select'
+  description?: LocalizedString
+  default?: string | number | boolean
+  options?: PluginWorkflowStepParameterOption[]
+  /** Template variables the editor offers as insert buttons for this field. */
+  templateVariables?: string[]
+  required?: boolean
+}
+
+export interface PluginWorkflowStepContext {
+  workflowId: string
+  stepId: string
+  sessionId: string
+  projectId?: string
+  workdir: string
+  /** Step config after template-variable resolution. */
+  config: Record<string, unknown>
+  /** Template variable values available to this step. */
+  variables: Record<string, string>
+  signal?: AbortSignal
+}
+
+export interface PluginWorkflowStepResult {
+  /** Consumed by `step_result` transitions; must be a non-empty label. */
+  result: string
+  /** Exposed to downstream steps as `{{stepOutput.KEY}}`. */
+  output?: Record<string, string>
+}
+
+export interface PluginWorkflowStepType {
+  /** Unique id referenced by a workflow step's `pluginType`. */
+  id: string
+  label: LocalizedString
+  description?: LocalizedString
+  icon?: string
+  /** Accent color used by the flow diagram for steps of this type. */
+  color?: string
+  /**
+   * Result labels the handler can return. When declared, the workflow editor
+   * offers them as a dropdown instead of a free-text field, so a typo cannot
+   * silently produce an unmatched `step_result` transition.
+   */
+  results?: string[]
+  parameters: PluginWorkflowStepParameter[]
+  execute(context: PluginWorkflowStepContext): Promise<PluginWorkflowStepResult> | PluginWorkflowStepResult
+}
+
+/** Wire-format description of a registered plugin step type (server → web). */
+export interface PluginWorkflowStepTypeView {
+  id: string
+  pluginId: string
+  label: LocalizedString
+  description?: LocalizedString
+  icon?: string
+  color?: string
+  /** Result labels the handler can return, offered as a dropdown in the editor. */
+  results?: string[]
+  parameters: PluginWorkflowStepParameter[]
+}
+
+/**
+ * A configuration field declared by a plugin agent type. The agent editor
+ * renders it inside the form and stores the values in the agent metadata as
+ * `config`, so one agent type can ask different questions.
+ */
+export interface PluginAgentTypeConfigField {
+  key: string
+  label: LocalizedString
+  type: 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'list'
+  description?: LocalizedString
+  default?: string | number | boolean
+  options?: PluginWorkflowStepParameterOption[]
+  placeholder?: LocalizedString
+  /**
+   * Only render this field for these `select` values of another field. Lets a
+   * type declare one criteria field per question kind and show only the one
+   * that applies (e.g. `criteriaChoice` vs `criteriaScore`).
+   */
+  visibleWhen?: { key: string; equals: string[] }
+  /**
+   * Sub-fields of a `list` field, rendered one row per item. The value is
+   * stored as a JSON array string, like the plugin settings `list` field.
+   */
+  itemFields?: PluginAgentTypeConfigField[]
+  /** Label of the "add row" button of a `list` field. */
+  addLabel?: LocalizedString
+  /** Accessible label of the per-row remove button of a `list` field. */
+  removeLabel?: LocalizedString
+}
+
+/**
+ * An agent type contributed by a plugin. The agent editor lists these next to
+ * the built-in "Agent" / "Sub-agent" types; an agent carrying a plugin type is
+ * backed by the plugin's engine instead of a chat model, so the model picker is
+ * restricted to the models the plugin declares here.
+ */
+export interface PluginAgentType {
+  /** Unique id, stored in the agent metadata as `type`. */
+  id: string
+  label: LocalizedString
+  description?: LocalizedString
+  icon?: string
+  color?: string
+  /**
+   * Provider id whose models this agent type can use. `'*'` keeps every
+   * provider selectable.
+   */
+  providerId: string
+  /** Model ids offered when this agent type is selected. Empty = all provider models. */
+  models?: string[]
+  /** Extra fields rendered in the agent editor and stored as `metadata.config`. */
+  configFields?: PluginAgentTypeConfigField[]
+  /**
+   * When true the agent editor hides tools, MCP servers, color and prompt:
+   * the agent delegates entirely to the plugin's engine.
+   */
+  hidesChatOptions?: boolean
+}
+
+/** Wire-format description of a registered plugin agent type (server → web). */
+export interface PluginAgentTypeView {
+  id: string
+  pluginId: string
+  label: LocalizedString
+  description?: LocalizedString
+  icon?: string
+  color?: string
+  providerId: string
+  models?: string[]
+  configFields?: PluginAgentTypeConfigField[]
+  hidesChatOptions?: boolean
+}
+
 export interface PluginVcsContext {
   workdir: string
   sessionId?: string
@@ -517,6 +674,8 @@ export interface PluginContributionSummary {
   dangerLevels: number
   vcsProviders: number
   thinkingGuards: number
+  workflowStepTypes: number
+  agentTypes: number
 }
 
 export interface PluginInfo {
@@ -587,4 +746,6 @@ export const EMPTY_PLUGIN_CONTRIBUTIONS: PluginContributionSummary = {
   dangerLevels: 0,
   vcsProviders: 0,
   thinkingGuards: 0,
+  workflowStepTypes: 0,
+  agentTypes: 0,
 }

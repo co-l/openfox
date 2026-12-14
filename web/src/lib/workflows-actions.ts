@@ -48,7 +48,7 @@ export interface WorkflowStep {
   description?: string
   /** Manually saved card position in the flow diagram (canvas units). */
   position?: { x: number; y: number }
-  type: 'agent' | 'sub_agent' | 'shell' | 'user' | 'parallel'
+  type: 'agent' | 'sub_agent' | 'shell' | 'user' | 'parallel' | 'plugin'
   phase: string
   transitions: Array<{ when: WorkflowCondition; goto: string; subGroup?: string }>
   agentId?: string
@@ -63,6 +63,10 @@ export interface WorkflowStep {
   subGroup?: string
   children?: ParallelChildStep[]
   maxConcurrency?: number
+  /** Plugin step type id (for `type: 'plugin'` steps). */
+  pluginType?: string
+  /** Free-form plugin step configuration; strings support template variables. */
+  config?: Record<string, unknown>
 }
 
 export interface WorkflowFull {

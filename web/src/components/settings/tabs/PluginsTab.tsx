@@ -50,6 +50,7 @@ const CAPABILITY_ORDER = [
   'dangerLevels',
   'vcs',
   'thinkingGuards',
+  'workflowSteps',
 ] as const
 
 function contributionSummaryParts(summary: PluginContributionSummary): { key: string; count: number }[] {
@@ -69,6 +70,7 @@ function contributionSummaryParts(summary: PluginContributionSummary): { key: st
     { key: 'dangerLevels', count: summary.dangerLevels },
     { key: 'vcsProviders', count: summary.vcsProviders },
     { key: 'thinkingGuards', count: summary.thinkingGuards },
+    { key: 'workflowStepTypes', count: summary.workflowStepTypes },
   ].filter((entry) => entry.count > 0)
 }
 

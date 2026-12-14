@@ -4,6 +4,7 @@ import type { AgentDefinition } from '../agents/types.js'
 import { computeEffectiveTools } from '../tools/tool-policy.js'
 import { getPlatformShell } from '../utils/platform.js'
 import { getSetting, SETTINGS_KEYS } from '../db/settings.js'
+import { getRepositoryUrl } from '../utils/distribution.js'
 
 // ============================================================================
 // Optional "caveman thinking" section (opt-in via llm.cavemanThinking)
@@ -170,7 +171,7 @@ NEVER commit changes unless user explicitly asks you to. VERY IMPORTANT only com
 When doing file search, prefer to use the call_sub_agent tool with the "explorer" in order to reduce context usage, except if this would take less than 3 calls to get the information.
 You have the capability to call multiple tools in a single response. When multiple independent pieces of information are requested, batch your tool calls together for optimal performance.
 
-If working on OpenFox itself, repo: https://github.com/co-l/openfox
+If working on OpenFox itself, repo: ${getRepositoryUrl()}
 
 ${instructionsSection}
 ${buildSkillsSection(skills)}

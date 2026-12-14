@@ -21,6 +21,8 @@ export interface AgentFull {
     allowedTools: string[]
     color?: string
     results?: string[]
+    type?: string
+    config?: Record<string, string | number | boolean>
   }
   prompt: string
 }

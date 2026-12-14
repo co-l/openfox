@@ -18,19 +18,22 @@ import type {
   SubAgentStep,
   ShellStep,
   UserStep,
+  PluginStep,
 } from './types.js'
 import { runPluginTransitionHandler } from '../plugins/transition-handlers.js'
+import { findPluginWorkflowStepType } from '../plugins/workflow-step-types.js'
 import type { PluginTransitionContext } from '../../plugin/index.js'
 import { TERMINAL_DONE, TERMINAL_BLOCKED } from './types.js'
 import { getEventStore, getCurrentContextWindowId } from '../events/index.js'
 import { createChatMessageMessage } from '../ws/protocol.js'
 import { runAgentTurn, TurnMetrics, createMessageStartEvent } from '../chat/orchestrator.js'
-import { loadAllAgentsDefault, resolveDefaultAgentId } from '../agents/registry.js'
+import { findAgentById, loadAllAgentsDefault, resolveDefaultAgentId } from '../agents/registry.js'
 import { computeSessionStats } from '../../shared/stats.js'
 import { formatGitDiffFiles } from '../git/diff.js'
 import { aggregateParallel, mapPool, runChild, runShellChild, runSubAgentChild, type RunChildDeps } from './parallel.js'
 import { resolveTemplate, type TemplateContext } from './template.js'
 import { resolveLLMClientForAgent, buildAgentOverrideStatsIdentity } from '../agents/model-overrides.js'
+import { serverT } from '../i18n.js'
 import { logger } from '../utils/logger.js'
 import { LLMError } from '../utils/errors.js'
 
@@ -239,6 +242,89 @@ export function userStepChoices(step: UserStep): UserStepChoice[] {
     }
   }
   return choices
+}
+
+// ============================================================================
+// Plugin steps
+// ============================================================================
+
+/** Flatten a template context into the `{{name}}` string values a plugin step sees. */
+export function pluginStepVariables(ctx: TemplateContext): Record<string, string> {
+  const variables: Record<string, string> = {}
+  for (const [key, value] of Object.entries(ctx.stepOutput ?? {})) {
+    variables[`stepOutput.${key}`] = value
+  }
+  variables['workdir'] = ctx.workdir
+  variables['reason'] = ctx.reason
+  variables['verifierFindings'] = ctx.stepOutput['content'] ?? ''
+  variables['previousStepOutput'] = ctx.stepOutput['stdout'] ?? ''
+  variables['criteriaCount'] = String(ctx.criteriaCount)
+  variables['pendingCount'] = String(ctx.pendingCount)
+  variables['criteriaList'] = ctx.criteriaList
+  variables['modifiedFiles'] = ctx.modifiedFiles
+  for (const [key, value] of Object.entries(ctx.params ?? {})) {
+    variables[`params.${key}`] = value
+  }
+  return variables
+}
+
+/** Resolve template variables inside a plugin step's string config values. */
+export function resolvePluginStepConfig(
+  config: Record<string, unknown> | undefined,
+  ctx: TemplateContext,
+): Record<string, unknown> {
+  if (!config) return {}
+  const resolved: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(config)) {
+    resolved[key] = typeof value === 'string' ? resolveTemplate(value, ctx) : value
+  }
+  return resolved
+}
+
+/**
+ * Execute a workflow step contributed by a plugin. The core holds no
+ * plugin-specific knowledge: it looks the step type up by id and hands the
+ * resolved config over. A missing type or a throwing handler resolves to a
+ * `failed` outcome so a following transition can still route on it.
+ */
+async function runPluginStep(
+  step: PluginStep,
+  config: Record<string, unknown>,
+  context: {
+    workflowId: string
+    sessionId: string
+    projectId?: string
+    workdir: string
+    variables: Record<string, string>
+    signal?: AbortSignal
+  },
+): Promise<StepOutcome> {
+  const entry = findPluginWorkflowStepType(step.pluginType)
+  if (!entry) {
+    logger.warn('Plugin workflow step type not found', { stepId: step.id, pluginType: step.pluginType })
+    return {
+      result: 'failed',
+      output: { error: `Unknown plugin step type: ${step.pluginType}` },
+    }
+  }
+  try {
+    const outcome = await entry.stepType.execute({
+      workflowId: context.workflowId,
+      stepId: step.id,
+      sessionId: context.sessionId,
+      ...(context.projectId ? { projectId: context.projectId } : {}),
+      workdir: context.workdir,
+      config,
+      variables: context.variables,
+      ...(context.signal ? { signal: context.signal } : {}),
+    })
+    const result = typeof outcome?.result === 'string' && outcome.result.trim() ? outcome.result : 'completed'
+    return { result, output: { ...(outcome?.output ?? {}), result } }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    logger.warn('Plugin workflow step failed', { stepId: step.id, pluginType: step.pluginType, error: message })
+    return { result: 'failed', output: { error: message } }
+  }
 }
 
 // ============================================================================
@@ -641,7 +727,14 @@ export async function executeWorkflow(
         let stepGetSessionLLMClient = options.getSessionLLMClient
         if (effectiveProviderManager) {
           const pinnedEffort = session.providerPinnedEffort ?? undefined
-          const resolved = resolveLLMClientForAgent(stepAgentId, llmClient, effectiveProviderManager, pinnedEffort)
+          const stepAgentDef = findAgentById(stepAgentId, await loadAllAgentsDefault(session.workdir ?? undefined))
+          const resolved = resolveLLMClientForAgent(
+            stepAgentId,
+            llmClient,
+            effectiveProviderManager,
+            pinnedEffort,
+            stepAgentDef?.metadata.config,
+          )
           if (resolved.usedOverride && resolved.override) {
             stepLlmClient = resolved.client
             stepStatsIdentity = buildAgentOverrideStatsIdentity(
@@ -757,6 +850,56 @@ export async function executeWorkflow(
         break
       }
 
+      case 'plugin': {
+        const pluginStep = step as PluginStep
+        const resolvedConfig = resolvePluginStepConfig(pluginStep.config, templateCtx)
+        // Narrate the step like `shell` does: without it the run looks frozen
+        // while the plugin works, and a `failed` result arrives unexplained.
+        emitWorkflowMessage(
+          eventStore,
+          sessionId,
+          serverT(
+            {
+              en: 'Running plugin step **{{name}}** (`{{pluginType}}`)',
+              fr: 'Étape plugin **{{name}}** (`{{pluginType}}`)',
+            },
+            { name: pluginStep.name, pluginType: pluginStep.pluginType },
+          ),
+          currentWindowMessageOptions,
+          onMessage,
+        )
+        const pluginOutcome = await runPluginStep(pluginStep, resolvedConfig, {
+          workflowId: workflow.metadata.id,
+          sessionId,
+          ...(session.projectId ? { projectId: session.projectId } : {}),
+          workdir: sessionManager.getEffectiveWorkdir(sessionId),
+          variables: pluginStepVariables(templateCtx),
+          ...(signal ? { signal } : {}),
+        })
+        const pluginError = pluginOutcome.output['error']
+        emitWorkflowMessage(
+          eventStore,
+          sessionId,
+          pluginOutcome.result === 'failed' && pluginError
+            ? serverT(
+                {
+                  en: 'Plugin step **{{name}}** failed: {{error}}',
+                  fr: 'Échec de l’étape plugin **{{name}}** : {{error}}',
+                },
+                { name: pluginStep.name, error: pluginError },
+              )
+            : serverT(
+                { en: 'Plugin step **{{name}}** → `{{result}}`', fr: 'Étape plugin **{{name}}** → `{{result}}`' },
+                { name: pluginStep.name, result: pluginOutcome.result },
+              ),
+          currentWindowMessageOptions,
+          onMessage,
+        )
+        lastStepOutput = pluginOutcome.output
+        stepOutcome = { result: pluginOutcome.result, output: lastStepOutput }
+        break
+      }
+
       case 'parallel': {
         const parallelStep = step as ParallelStep
         if (parallelStep.children.length === 0) {
@@ -853,6 +996,18 @@ export async function executeWorkflow(
       stepId: step.id,
     })
     let nextStepId = fired ? fired.goto : TERMINAL_BLOCKED
+
+    // A plugin step that produced a label no transition matches ends the run
+    // BLOCKED with no clue why — point at the mismatch explicitly.
+    if (!fired && step.type === 'plugin' && stepOutcome) {
+      logger.warn('No transition matched the plugin step result; the run will block', {
+        sessionId,
+        stepId: step.id,
+        pluginType: (step as PluginStep).pluginType,
+        result: stepOutcome.result,
+        transitions: step.transitions.map((t) => (t.when.type === 'step_result' ? t.when.result : t.when.type)),
+      })
+    }
 
     // When running a sub-group, a transition leaving the active set either:
     // - escapes (tagged with an entered sub-group): the target step is pulled

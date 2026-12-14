@@ -41,6 +41,14 @@ async function pathExists(path: string): Promise<boolean> {
   }
 }
 
+/** Narrow the front-matter `config` map to the scalar values it may hold. */
+function isAgentConfig(value: unknown): value is Record<string, string | number | boolean> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  return Object.values(value as Record<string, unknown>).every(
+    (entry) => typeof entry === 'string' || typeof entry === 'number' || typeof entry === 'boolean',
+  )
+}
+
 function parseAgentFile(raw: string, filename: string): AgentDefinition | undefined {
   const { data, content } = matter(raw)
   const meta = data as Record<string, unknown>
@@ -58,6 +66,8 @@ function parseAgentFile(raw: string, filename: string): AgentDefinition | undefi
     allowedTools: Array.isArray(meta['allowedTools']) ? meta['allowedTools'].map(String) : [],
     ...(typeof meta['color'] === 'string' ? { color: meta['color'] } : {}),
     ...(Array.isArray(meta['results']) ? { results: meta['results'].map(String) } : {}),
+    ...(typeof meta['type'] === 'string' && meta['type'] ? { type: meta['type'] } : {}),
+    ...(isAgentConfig(meta['config']) ? { config: meta['config'] } : {}),
   }
 
   return { metadata, prompt: content.trim() }

@@ -428,7 +428,7 @@ describe('SubAgentManager', () => {
       })
 
       expect(mockSessionManager.getProviderManager).toHaveBeenCalled()
-      expect(resolveLLMClientForAgentMock).toHaveBeenCalledWith('explorer', parentClient, pm, undefined)
+      expect(resolveLLMClientForAgentMock).toHaveBeenCalledWith('explorer', parentClient, pm, undefined, undefined)
       expect(result.content).toBe('Test result content')
     })
 

@@ -18,6 +18,7 @@ import { executeSubAgent } from '../sub-agents/manager.js'
 import { loadAllAgentsDefault, findAgentById } from '../agents/registry.js'
 import { getToolRegistryForAgent } from '../tools/index.js'
 import { executeShellCommand } from './shell.js'
+import { buildScriptEnv } from '../scripts/env.js'
 import { loadAllScripts, findScriptById } from '../scripts/registry.js'
 import { getGlobalConfigDir } from '../../cli/paths.js'
 import { getRuntimeConfig } from '../runtime-config.js'
@@ -183,7 +184,7 @@ export async function runSubAgentChild(child: SubAgentChildStep, deps: RunChildD
       return { id: child.id, result: 'error', output: { error: `Unknown sub-agent type: ${child.subAgentType}` } }
     }
 
-    const toolRegistry = getToolRegistryForAgent(agentDef)
+    const toolRegistry = getToolRegistryForAgent(agentDef, sessionId)
     // Filter out step_done tool from sub-agents (it's workflow-executor-only)
     const filteredToolRegistry = {
       tools: toolRegistry.tools.filter((t) => t.name !== 'step_done'),
@@ -272,7 +273,16 @@ export async function runShellChild(child: ShellChildStep, deps: RunChildDeps): 
     )
   }
 
-  const result = await executeShellCommand(command, sessionManager.getEffectiveWorkdir(sessionId), timeout, signal)
+  // Workflow shell steps may call `openfox ask ...` exactly like scripts do, so
+  // they need the same server/session connection details in their environment.
+  const askEnv = await buildScriptEnv(sessionId)
+  const result = await executeShellCommand(
+    command,
+    sessionManager.getEffectiveWorkdir(sessionId),
+    timeout,
+    signal,
+    Object.keys(askEnv).length > 0 ? { env: askEnv } : undefined,
+  )
 
   const output = [result.stdout, result.stderr].filter(Boolean).join('\n').trim()
   const outputContent = output

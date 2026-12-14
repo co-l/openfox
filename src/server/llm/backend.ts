@@ -13,6 +13,7 @@ export type Backend =
   | 'opencode-go'
   | 'openai'
   | 'anthropic'
+  | 'laya'
   | 'unknown'
 
 export interface BackendCapabilities {
@@ -100,6 +101,15 @@ const BACKEND_CAPABILITIES: Record<Backend, BackendCapabilities> = {
     routesEffortViaChatTemplateKwargs: false,
     usesMaxCompletionTokens: false,
   },
+  // The Laya decision engine speaks a transport-only protocol: it takes text
+  // and returns one typed answer, so none of the sampling knobs apply.
+  laya: {
+    supportsChatTemplateKwargs: false,
+    supportsTopK: false,
+    supportsNumCtx: false,
+    routesEffortViaChatTemplateKwargs: false,
+    usesMaxCompletionTokens: false,
+  },
   unknown: {
     supportsChatTemplateKwargs: true,
     supportsTopK: true,
@@ -110,7 +120,10 @@ const BACKEND_CAPABILITIES: Record<Backend, BackendCapabilities> = {
 }
 
 export function getBackendCapabilities(backend: Backend): BackendCapabilities {
-  return BACKEND_CAPABILITIES[backend]
+  // A plugin-contributed backend reaches this map before the host knows it.
+  // Falling back to `unknown` keeps every caller's `.supportsX` read safe
+  // instead of handing them `undefined` (which crashed a chat turn).
+  return BACKEND_CAPABILITIES[backend] ?? BACKEND_CAPABILITIES.unknown
 }
 
 /**
@@ -190,6 +203,8 @@ export function getBackendDisplayName(backend: Backend): string {
       return 'OpenAI'
     case 'anthropic':
       return 'Anthropic'
+    case 'laya':
+      return 'Laya'
     case 'unknown':
       return 'Other'
   }

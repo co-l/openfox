@@ -844,6 +844,8 @@ export type LlmBackend =
   | 'opencode-go'
   | 'openai'
   | 'anthropic'
+  /** Transport-only decision engine (plugin-contributed, e.g. Laya). */
+  | 'laya'
   | 'unknown'
 
 /** Extended backend type including cloud providers */

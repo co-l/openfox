@@ -20,9 +20,11 @@ export interface ModelPickerProps {
   value: string | undefined
   onChange: (value: string | undefined) => void
   defaultLabel?: string
+  /** Restrict the offered provider/model pairs (e.g. an agent type's provider). */
+  isModelAllowed?: (providerId: string, modelId: string) => boolean
 }
 
-export function ModelPicker({ providers, value, onChange, defaultLabel }: ModelPickerProps) {
+export function ModelPicker({ providers, value, onChange, defaultLabel, isModelAllowed }: ModelPickerProps) {
   const t = useT()
   const { plugins } = usePlugins()
   const resolvedDefaultLabel = defaultLabel ?? t({ en: 'Default (global model)', fr: 'Défaut (modèle global)' })
@@ -85,6 +87,7 @@ export function ModelPicker({ providers, value, onChange, defaultLabel }: ModelP
     inputRef,
   } = useModelSearch({
     providers,
+    ...(isModelAllowed ? { isModelAllowed } : {}),
     onSelect: (providerId, modelId) => {
       onChange(formatModelValue(providerId, modelId))
       setIsOpen(false)

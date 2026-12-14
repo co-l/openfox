@@ -24,7 +24,13 @@ import { createMockLLMClient } from './llm/mock.js'
 import { createProviderManager, parseDefaultModelSelection } from './provider-manager.js'
 import { cascadeProviderDelete } from './providers/adapters/provider-deletion.js'
 import { isReasoningEffortValidForModel, collapseModeFamilies } from '../shared/reasoning-effort.js'
-import { createToolRegistry, setMcpTools, getBuiltInToolNames } from './tools/index.js'
+import {
+  createToolRegistry,
+  setMcpTools,
+  getBuiltInToolNames,
+  toolAvailabilityContext,
+  listPluginToolsWithAvailability,
+} from './tools/index.js'
 import { ALWAYS_ALLOWED, ALWAYS_ALLOWED_FOR_SUBAGENTS, TOP_LEVEL_ONLY_TOOLS } from './tools/tool-policy.js'
 import { McpManager, createMcpTools } from './mcp/index.js'
 import {
@@ -423,9 +429,11 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
   })
 
   // Available tools with action metadata for granular permissions
-  app.get('/api/tools', (_req, res) => {
+  app.get('/api/tools', (req, res) => {
     const builtInNames = getBuiltInToolNames()
-    const tools = toolRegistry.tools.map((t) => ({
+    const sessionId = typeof req.query['sessionId'] === 'string' ? req.query['sessionId'] : undefined
+    const context = toolAvailabilityContext(sessionId)
+    const listed = toolRegistry.tools.map((t) => ({
       name: t.name,
       actions: t.permittedActions || [],
       alwaysAllowed: ALWAYS_ALLOWED.has(t.name) || ALWAYS_ALLOWED_FOR_SUBAGENTS.has(t.name),
@@ -433,7 +441,22 @@ export async function createServerHandle(config: Config): Promise<ServerHandle> 
       isMcp: !builtInNames.has(t.name),
       mcpServer: t.mcpServer,
     }))
-    res.json({ tools })
+    // Plugin tools hidden by a project-scoped gate are still listed, annotated,
+    // so the picker can offer them for the project where they are enabled.
+    const listedNames = new Set(listed.map((t) => t.name))
+    for (const { tool } of listPluginToolsWithAvailability(context)) {
+      if (listedNames.has(tool.name)) continue
+      listed.push({
+        name: tool.name,
+        actions: tool.permittedActions || [],
+        alwaysAllowed: false,
+        topLevelOnly: false,
+        isMcp: false,
+        mcpServer: tool.mcpServer,
+        availabilityDependsOnProject: true,
+      } as (typeof listed)[number])
+    }
+    res.json({ tools: listed })
   })
 
   // Project endpoints (REST)

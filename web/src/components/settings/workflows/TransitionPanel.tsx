@@ -1,5 +1,6 @@
 import type { WorkflowStep, WorkflowCondition } from '../../../lib/workflows-actions'
 import type { AgentInfo } from '../../../lib/agents-actions'
+import type { PluginWorkflowStepTypeView } from '@shared/plugin.js'
 import { ArrowRightIcon, ChevronDownIcon } from '../../shared/icons'
 import { CONDITION_TYPES } from './layout'
 import { useT } from '../../../hooks/useT'
@@ -17,6 +18,7 @@ export function TransitionPanel({
   subGroup,
   fromStep,
   agentTypes,
+  pluginStepTypes = [],
   transitionIndex,
   totalTransitions,
   onUpdateCondition,
@@ -31,6 +33,8 @@ export function TransitionPanel({
   subGroup?: string
   fromStep?: WorkflowStep
   agentTypes: AgentInfo[]
+  /** Step types contributed by plugins, so a plugin step offers its result labels. */
+  pluginStepTypes?: PluginWorkflowStepTypeView[]
   transitionIndex: number
   totalTransitions: number
   onUpdateCondition: (when: WorkflowCondition) => void
@@ -44,7 +48,12 @@ export function TransitionPanel({
     fromStep && (fromStep.type === 'sub_agent' || fromStep.type === 'agent')
       ? agentTypes.find((a) => a.id === (fromStep.type === 'sub_agent' ? fromStep.subAgentType : fromStep.agentId))
       : undefined
-  const hasResults = stepAgent?.results && stepAgent.results.length > 0
+  // A plugin step type can declare the labels its handler returns; offering them
+  // as a dropdown prevents a typo that would silently match no transition.
+  const pluginStepType =
+    fromStep?.type === 'plugin' ? pluginStepTypes.find((s) => s.id === fromStep.pluginType) : undefined
+  const resultOptions = pluginStepType?.results ?? stepAgent?.results
+  const hasResults = Boolean(resultOptions && resultOptions.length > 0)
 
   return (
     <div className="space-y-3 text-sm">
@@ -109,13 +118,13 @@ export function TransitionPanel({
           <label className={labelClass}>{t({ en: 'Result', fr: 'Résultat' })}</label>
           {hasResults ? (
             <select
-              value={condition.result ?? stepAgent!.results![0]}
+              value={condition.result ?? resultOptions![0]}
               onChange={(e) => {
                 onUpdateCondition({ type: 'step_result', result: e.target.value })
               }}
               className={selectClass}
             >
-              {stepAgent!.results!.map((r) => (
+              {resultOptions!.map((r) => (
                 <option key={r} value={r}>
                   {r}
                 </option>

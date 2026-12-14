@@ -1,10 +1,12 @@
 import type { WorkflowStep, TemplateVariable, ParallelChildStep } from '../../../lib/workflows-actions'
 import type { AgentInfo } from '../../../lib/agents-actions'
 import type { ScriptInfo } from '../../../lib/scripts-actions'
-import { resolveAgent, STEP_TYPES } from './layout'
+import type { PluginWorkflowStepParameter, PluginWorkflowStepTypeView } from '@shared/plugin.js'
+import { resolveAgent, getStepTypeOptions } from './layout'
 import { AutoTextarea } from './AutoTextarea'
 import { Tooltip } from '../../shared/Tooltip'
 import { useT } from '../../../hooks/useT'
+import { useLocaleStore } from '../../../stores/locale'
 
 const inputClass =
   'w-full px-2 py-1.5 bg-bg-tertiary border border-border rounded text-sm focus:outline-none focus:ring-1 focus:ring-accent-primary'
@@ -104,6 +106,35 @@ function SubAgentTypeSelect({
   )
 }
 
+function ScriptSelect({
+  value,
+  scripts,
+  onChange,
+}: {
+  value: string | undefined
+  scripts: ScriptInfo[]
+  onChange: (scriptId: string | undefined) => void
+}) {
+  const t = useT()
+  return (
+    <div>
+      <label className={labelClass}>{t({ en: 'Script', fr: 'Script' })}</label>
+      <select
+        value={value ?? ''}
+        onChange={(e) => onChange(e.target.value || undefined)}
+        className={`${selectClass} text-xs`}
+      >
+        <option value="">{t({ en: 'None (inline command)', fr: 'Aucun (commande libre)' })}</option>
+        {scripts.map((script) => (
+          <option key={script.id} value={script.id}>
+            {script.name}
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+}
+
 function TimeoutField({ value, onChange }: { value: number; onChange: (ms: number) => void }) {
   const t = useT()
   return (
@@ -140,10 +171,101 @@ function SuccessCodesField({ value, onValueChange }: { value: number[]; onValueC
   )
 }
 
+/** Seed a plugin step's config from the step type's declared parameter defaults. */
+function buildDefaultPluginConfig(
+  stepType: PluginWorkflowStepTypeView,
+  existing?: Record<string, unknown>,
+): Record<string, unknown> {
+  const config: Record<string, unknown> = {}
+  for (const parameter of stepType.parameters) {
+    if (existing && existing[parameter.key] !== undefined) {
+      config[parameter.key] = existing[parameter.key]
+    } else if (parameter.default !== undefined) {
+      config[parameter.key] = parameter.default
+    }
+  }
+  return config
+}
+
+/** Generic editor for one declarative plugin step parameter. */
+function PluginParameterField({
+  parameter,
+  value,
+  variables,
+  onChange,
+}: {
+  parameter: PluginWorkflowStepParameter
+  value: unknown
+  variables: TemplateVariable[]
+  onChange: (next: unknown) => void
+}) {
+  const t = useT()
+  const label = t(parameter.label)
+  const description = parameter.description ? t(parameter.description) : undefined
+  // The executor exposes dotted names (`stepOutput.stdout`, `params.foo`) that the
+  // /api/templates/variables list only carries as their flat root, so match on the
+  // prefix too and insert the exact name the plugin declared.
+  const offered: TemplateVariable[] = parameter.templateVariables
+    ? parameter.templateVariables.map((declared) => {
+        const root = declared.split('.')[0] ?? declared
+        const match = variables.find((v) => v.name === declared || v.name === root)
+        return { name: declared, description: match?.description ?? declared }
+      })
+    : []
+
+  const insertHint = (name: string) => {
+    onChange(`${typeof value === 'string' ? value : ''}{{${name}}}`)
+  }
+
+  return (
+    <div>
+      <label className={labelClass}>{label}</label>
+      {parameter.type === 'boolean' ? (
+        <input
+          type="checkbox"
+          checked={value === true}
+          onChange={(e) => onChange(e.target.checked)}
+          className="accent-accent-primary"
+        />
+      ) : parameter.type === 'select' ? (
+        <select value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} className={selectClass}>
+          {!parameter.required && <option value="">{t({ en: '— none —', fr: '— aucun —' })}</option>}
+          {(parameter.options ?? []).map((option) => (
+            <option key={option.value} value={option.value}>
+              {t(option.label)}
+            </option>
+          ))}
+        </select>
+      ) : parameter.type === 'textarea' ? (
+        <AutoTextarea
+          value={typeof value === 'string' ? value : ''}
+          onChange={(e) => onChange(e.target.value)}
+          rows={4}
+          className={`${inputClass} resize-none text-xs`}
+          placeholder={description ?? ''}
+        />
+      ) : (
+        <input
+          type={parameter.type === 'number' ? 'number' : 'text'}
+          value={typeof value === 'string' || typeof value === 'number' ? String(value) : ''}
+          onChange={(e) => onChange(parameter.type === 'number' ? Number(e.target.value) : e.target.value)}
+          className={`${inputClass} text-xs`}
+          placeholder={description ?? ''}
+        />
+      )}
+      {description && parameter.type !== 'textarea' && (
+        <p className="text-[10px] text-text-muted mt-0.5">{description}</p>
+      )}
+      {offered.length > 0 && <TemplateVariablesHint variables={offered} onInsert={insertHint} />}
+    </div>
+  )
+}
+
 export function StepPanel({
   step,
   isEntry,
   agentTypes,
+  pluginStepTypes = [],
   scripts,
   transitionCount,
   templateVariables,
@@ -154,6 +276,7 @@ export function StepPanel({
   step: WorkflowStep
   isEntry: boolean
   agentTypes: AgentInfo[]
+  pluginStepTypes?: PluginWorkflowStepTypeView[]
   scripts: ScriptInfo[]
   transitionCount: number
   templateVariables: TemplateVariable[]
@@ -162,7 +285,8 @@ export function StepPanel({
   onSetEntry: () => void
 }) {
   const t = useT()
-  const { color, name: agentName } = resolveAgent(step, agentTypes)
+  const locale = useLocaleStore((state) => state.locale)
+  const { color, name: agentName } = resolveAgent(step, agentTypes, pluginStepTypes, locale)
 
   const updateChild = (index: number, patch: Partial<ParallelChildStep>) => {
     const children = [...(step.children ?? [])]
@@ -264,9 +388,35 @@ export function StepPanel({
       <div>
         <label className={labelClass}>{t({ en: 'Type', fr: 'Type' })}</label>
         <select
-          value={step.type}
+          value={step.type === 'plugin' ? `plugin:${step.pluginType ?? ''}` : step.type}
           onChange={(e) => {
-            const newType = e.target.value as WorkflowStep['type']
+            const raw = e.target.value
+            const contributed = raw.startsWith('plugin:')
+              ? pluginStepTypes.find((s) => `plugin:${s.id}` === raw)
+              : undefined
+            if (contributed) {
+              const next: WorkflowStep = {
+                ...step,
+                type: 'plugin',
+                phase: 'build',
+                pluginType: contributed.id,
+                name: step.name?.trim() ? step.name : contributed.label.en,
+                config: buildDefaultPluginConfig(contributed, step.config),
+              }
+              delete next.agentId
+              delete next.subAgentType
+              delete next.prompt
+              delete next.nudgePrompt
+              delete next.command
+              delete next.scriptId
+              delete next.timeout
+              delete next.successExitCodes
+              delete next.children
+              delete next.maxConcurrency
+              onUpdate(next)
+              return
+            }
+            const newType = raw as WorkflowStep['type']
             const phase = newType === 'sub_agent' ? 'verification' : 'build'
             let next: WorkflowStep
             if (newType === 'agent') {
@@ -312,13 +462,28 @@ export function StepPanel({
               delete next.children
               delete next.maxConcurrency
             }
+            // Leaving a plugin step drops the step type id but keeps `config`:
+            // it may hold a long textarea, and switching back re-uses it.
+            if (step.type === 'plugin' && newType !== 'plugin') {
+              delete next.pluginType
+            }
             onUpdate(next)
           }}
           className={selectClass}
         >
-          {STEP_TYPES.map((t) => (
-            <option key={t.value} value={t.value}>
-              {t.label}
+          {/* A step whose contributing plugin is gone has no matching option:
+              show it explicitly instead of letting the browser display "Agent". */}
+          {step.type === 'plugin' && !pluginStepTypes.some((s) => s.id === step.pluginType) && (
+            <option value={`plugin:${step.pluginType ?? ''}`} disabled>
+              {t({
+                en: `${step.pluginType ?? 'plugin'} (plugin missing)`,
+                fr: `${step.pluginType ?? 'plugin'} (plugin absent)`,
+              })}
+            </option>
+          )}
+          {getStepTypeOptions(pluginStepTypes).map((option) => (
+            <option key={option.value} value={option.value}>
+              {t(option.label)}
             </option>
           ))}
         </select>
@@ -391,19 +556,11 @@ export function StepPanel({
       {step.type === 'shell' && (
         <>
           <div>
-            <label className={labelClass}>{t({ en: 'Script', fr: 'Script' })}</label>
-            <select
-              value={step.scriptId ?? ''}
-              onChange={(e) => onUpdate({ ...step, scriptId: e.target.value || undefined })}
-              className={`${selectClass} text-xs`}
-            >
-              <option value="">{t({ en: 'None (inline command)', fr: 'Aucun (commande libre)' })}</option>
-              {scripts.map((script) => (
-                <option key={script.id} value={script.id}>
-                  {script.name}
-                </option>
-              ))}
-            </select>
+            <ScriptSelect
+              value={step.scriptId}
+              scripts={scripts}
+              onChange={(scriptId) => onUpdate({ ...step, scriptId })}
+            />
             <p className="text-[10px] text-text-muted mt-0.5">
               {t({
                 en: 'A stored script runs instead of the inline command below.',
@@ -437,6 +594,40 @@ export function StepPanel({
           </div>
         </>
       )}
+
+      {step.type === 'plugin' &&
+        (() => {
+          const stepType = pluginStepTypes.find((s) => s.id === step.pluginType)
+          if (!stepType) {
+            return (
+              <p className="text-[11px] text-text-muted">
+                {t({
+                  en: `Plugin step type "${step.pluginType ?? ''}" is not available. Enable the plugin that provides it.`,
+                  fr: `Le type d'étape "${step.pluginType ?? ''}" n'est pas disponible. Activez le plugin qui le fournit.`,
+                })}
+              </p>
+            )
+          }
+          return (
+            <div className="space-y-2">
+              {stepType.description && <p className="text-[11px] text-text-muted">{t(stepType.description)}</p>}
+              {stepType.parameters.map((parameter) => (
+                <PluginParameterField
+                  key={parameter.key}
+                  parameter={parameter}
+                  value={step.config?.[parameter.key]}
+                  variables={templateVariables}
+                  onChange={(next) =>
+                    onUpdate({
+                      ...step,
+                      config: { ...(step.config ?? {}), [parameter.key]: next },
+                    })
+                  }
+                />
+              ))}
+            </div>
+          )
+        })()}
 
       {step.type === 'parallel' && (
         <div className="space-y-2">
@@ -502,21 +693,11 @@ export function StepPanel({
 
               {child.type === 'shell' && (
                 <>
-                  <div>
-                    <label className={labelClass}>{t({ en: 'Script', fr: 'Script' })}</label>
-                    <select
-                      value={child.scriptId ?? ''}
-                      onChange={(e) => updateChild(index, { scriptId: e.target.value || undefined })}
-                      className={`${selectClass} text-xs`}
-                    >
-                      <option value="">{t({ en: 'None (inline command)', fr: 'Aucun (commande libre)' })}</option>
-                      {scripts.map((script) => (
-                        <option key={script.id} value={script.id}>
-                          {script.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <ScriptSelect
+                    value={child.scriptId}
+                    scripts={scripts}
+                    onChange={(scriptId) => updateChild(index, { scriptId })}
+                  />
                   <div>
                     <label className={labelClass}>{t({ en: 'Command', fr: 'Commande' })}</label>
                     <AutoTextarea

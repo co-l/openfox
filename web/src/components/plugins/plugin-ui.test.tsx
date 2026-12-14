@@ -519,6 +519,57 @@ describe('plugin UI slots', () => {
     expect(screen.getByText('25 / 100')).toBeDefined()
   })
 
+  it('wires a panel test zone: inputs write the draft, the button runs the RPC', async () => {
+    contributionsRef.current = {
+      ...contributionsRef.current,
+      panels: [
+        {
+          id: 'laya-status',
+          pluginId: 'openfox-laya',
+          title: { en: 'Laya decisions', fr: 'Décisions Laya' },
+          kind: 'declarative',
+          content: [
+            {
+              type: 'card',
+              title: { en: 'Test a decision', fr: 'Tester une décision' },
+              children: [
+                {
+                  type: 'input',
+                  id: 'testState',
+                  label: { en: 'Text to decide on', fr: 'Texte' },
+                  inputType: 'textarea',
+                  onChange: { kind: 'rpc', method: 'setTestDraft', params: { field: 'state' } },
+                },
+                {
+                  type: 'button',
+                  label: { en: 'Run decision', fr: 'Lancer la décision' },
+                  variant: 'primary',
+                  onActivate: { kind: 'rpc', method: 'decide' },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+    usePluginUiStore.setState({ activePanel: { pluginId: 'openfox-laya', panelId: 'laya-status' }, values: {} })
+    invokePluginRpc.mockResolvedValue({ success: true })
+    const user = userEvent.setup()
+    render(<PluginPanelHost />)
+
+    const textarea = screen.getByLabelText('Text to decide on') as HTMLTextAreaElement
+    await user.type(textarea, 'hi')
+
+    // The input writes its value into the plugin's draft: method + fieldId + value.
+    const draftCalls = invokePluginRpc.mock.calls.filter((c) => c[1] === 'setTestDraft')
+    expect(draftCalls.length).toBeGreaterThan(0)
+    expect(draftCalls.at(-1)![2]).toMatchObject({ field: 'state', fieldId: 'testState', value: 'hi' })
+
+    invokePluginRpc.mockClear()
+    await user.click(screen.getByRole('button', { name: 'Run decision' }))
+    expect(invokePluginRpc).toHaveBeenCalledWith('openfox-laya', 'decide', {}, expect.anything())
+  })
+
   it('renders iframe panels sandboxed from the plugin asset route', () => {
     contributionsRef.current = {
       ...contributionsRef.current,

@@ -1,11 +1,23 @@
 {
-  "name": "openfox",
-  "version": "2.0.163",
-  "description": "Local-LLM-first agentic coding assistant",
+  "name": "@jamesdadams/openfox",
+  "version": "3.0.0",
+  "description": "Local-LLM-first agentic coding assistant (fork with plugins, scripts and workflow upgrades)",
   "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
   "bin": {
     "openfox": "./dist/cli/index.js",
     "openfox-dev": "./dist/cli/dev.js"
+  },
+  "openfoxDistribution": {
+    "package": "@jamesdadams/openfox",
+    "repository": "JamesDAdams/openfox",
+    "branches": {
+      "stable": "main",
+      "preRelease": "pre-release",
+      "dev": "develop"
+    }
   },
   "exports": {
     ".": {
@@ -69,6 +81,7 @@
     "patch": "cross-env HUSKY=0 npm version patch",
     "clean": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\"",
     "prepublishOnly": "npm run build && npm run verify:pack && npm run test:publish:e2e",
+    "publish:fork": "cross-env OPENFOX_PUBLISH_E2E_LLM=prod npm publish",
     "prepare": "husky",
     "postinstall": "node scripts/postinstall.mjs",
     "test:publish:e2e": "tsx scripts/run-publish-e2e.ts",
@@ -172,7 +185,7 @@
     "src/**/*.ts": [
       "eslint --no-warn-ignored",
       "tsc --noEmit",
-      "jscpd src/server/ --ignore '**/*.test.ts' --threshold 0"
+      "jscpd src/server/ --config .jscpd-server.json"
     ],
     "web/src/**/*.{ts,tsx}": [
       "tsc --noEmit",
@@ -185,7 +198,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git@github.com:co-l/openfox.git"
+    "url": "git+https://github.com/JamesDAdams/openfox.git"
+  },
+  "homepage": "https://github.com/JamesDAdams/openfox#readme",
+  "bugs": {
+    "url": "https://github.com/JamesDAdams/openfox/issues"
   },
   "overrides": {
     "mysql2": "3.22.3",

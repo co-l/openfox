@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { findPackageRoot, type PackageManifestLike } from './update.js'
+import { getOpenFoxDistribution } from '../server/utils/distribution.js'
 import type { spawnSync } from 'node:child_process'
 
 const mockSpawnSync = vi.fn<(...args: Parameters<typeof spawnSync>) => ReturnType<typeof spawnSync>>()
@@ -81,7 +83,7 @@ describe('runUpdate', () => {
 
     const [cmd, args, opts] = mockSpawnSync.mock.calls[0]!
     expect(cmd).toBe('npm')
-    expect(args).toEqual(['view', 'openfox', 'version'])
+    expect(args).toEqual(['view', getOpenFoxDistribution().package, 'version'])
     expect((opts as { shell?: boolean }).shell).toBe(false)
   })
 
@@ -92,7 +94,7 @@ describe('runUpdate', () => {
     await runUpdate()
 
     const [cmd, args, opts] = mockSpawnSync.mock.calls[0]!
-    expect(cmd).toBe('npm view openfox version')
+    expect(cmd).toBe(`npm view ${getOpenFoxDistribution().package} version`)
     expect(args).toEqual([])
     expect((opts as { shell?: boolean }).shell).toBe(true)
   })
@@ -123,6 +125,80 @@ describe('runUpdate', () => {
     expect(mutating).toHaveLength(0)
   })
 
+  it('installs the scoped fork package and never the upstream one', async () => {
+    setPlatform('linux')
+    process.env['OPENFOX_DISTRIBUTION'] = JSON.stringify({
+      package: '@jamesdadams/openfox',
+      repository: 'JamesDAdams/openfox',
+    })
+    mockSpawnSync.mockReturnValueOnce(spawnResult(0, '3.0.0\n')).mockReturnValueOnce(spawnResult(0))
+
+    try {
+      const { runUpdate } = await import('./update.js')
+      expect(await runUpdate({ refreshLauncher: async () => 0 })).toBe(0)
+
+      const [cmd, args] = mockSpawnSync.mock.calls[0]!
+      expect(cmd).toBe('npm')
+      expect(args).toEqual(['view', '@jamesdadams/openfox', 'version'])
+
+      const installCall = mockSpawnSync.mock.calls[1]!
+      expect(Array.isArray(installCall[1]) ? installCall[1] : []).toEqual([
+        'install',
+        '-g',
+        '@jamesdadams/openfox@latest',
+      ])
+    } finally {
+      delete process.env['OPENFOX_DISTRIBUTION']
+    }
+  })
+
+  it('reads the scoped package from the install root, not the package.json copied into dist', () => {
+    const tree: Record<string, PackageManifestLike> = {
+      '/install': { name: '@jamesdadams/openfox', bin: { openfox: './dist/cli/index.js' } },
+      '/install/dist': { name: '@jamesdadams/openfox', bin: { openfox: './cli/index.js' } },
+      '/install/dist/cli': {},
+    }
+
+    expect(findPackageRoot('/install/dist/cli', '@jamesdadams/openfox', (dir) => tree[dir])).toBe('/install')
+  })
+
+  it('recognises an install from an openfox bin when the name is not the configured one', () => {
+    const packages: Record<string, PackageManifestLike> = {
+      '/opt/weird': { name: 'some-unpublished-name', bin: { openfox: './cli.js' } },
+    }
+
+    expect(findPackageRoot('/opt/weird', '@jamesdadams/openfox', (dir) => packages[dir])).toBe('/opt/weird')
+  })
+
+  it('recognises the upstream package when nothing is configured, so an official install still updates', () => {
+    const packages: Record<string, PackageManifestLike> = {
+      '/usr/local/lib/node_modules/openfox': { name: 'openfox' },
+      '/usr/local/lib/node_modules/openfox/dist': { name: 'openfox' },
+    }
+
+    expect(findPackageRoot('/usr/local/lib/node_modules/openfox/dist', 'openfox', (dir) => packages[dir])).toBe(
+      '/usr/local/lib/node_modules/openfox',
+    )
+  })
+
+  it('reports a channel as unavailable when neither its branch nor a published build exists', async () => {
+    setPlatform('linux')
+    mockSpawnSync.mockImplementation((...callArgs: Parameters<typeof spawnSync>) => {
+      const [cmd, args] = callArgs
+      const argv = Array.isArray(args) ? args.map(String) : []
+      if (cmd === 'git' && argv[0] === 'rev-parse' && argv.includes('--show-toplevel')) {
+        return spawnResult(0, `${process.cwd()}\n`)
+      }
+      // No tag, no commit on the branch, no published channel build.
+      return spawnResult(1)
+    })
+
+    const { runUpdate } = await import('./update.js')
+    expect(await runUpdate({ channel: 'pre-release', refreshLauncher: async () => 0 })).toBe(1)
+    expect(vi.mocked(console.error).mock.calls.flat().join('\n')).toContain('pre-release')
+    expect(mockSpawnSync.mock.calls.some(([, args]) => Array.isArray(args) && args.includes('install'))).toBe(false)
+  })
+
   it('fails when a git step fails instead of reporting success', async () => {
     mockSpawnSync.mockImplementation((...callArgs: Parameters<typeof spawnSync>) => {
       const [cmd, args] = callArgs
@@ -134,8 +210,7 @@ describe('runUpdate', () => {
         // The OpenFox install root (vitest runs from the package root).
         return spawnResult(0, `${process.cwd()}\n`)
       }
-      if (command === 'git' && argv[0] === 'describe') return spawnResult(1)
-      if (command === 'git' && argv[0] === 'rev-parse' && argv.includes('--short')) return spawnResult(1)
+      if (command === 'git' && argv[0] === 'describe') return spawnResult(0, 'v2.0.0\n')
       if (command === 'git' && argv[0] === 'checkout') {
         return { ...spawnResult(1), stderr: 'error: Your local changes would be overwritten' } as ReturnType<
           typeof spawnSync

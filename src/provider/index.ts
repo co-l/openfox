@@ -55,6 +55,11 @@ export interface ProviderRequestContext {
   model?: string
   catalogModel?: string
   requestBody?: Record<string, unknown>
+  /**
+   * Configuration stored on the agent driving this request (a plugin agent
+   * type's `configFields`). Only set when the caller resolved an agent.
+   */
+  agentConfig?: Record<string, unknown>
 }
 
 export interface ProviderTransportAdapter {

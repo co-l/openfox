@@ -3,6 +3,41 @@
 > Playbook for AI agents publishing OpenFox releases.
 > Read this before every release to ensure CHANGELOG.md stays accurate and useful.
 
+## Fork releases (`@jamesdadams/openfox`)
+
+This repository publishes the fork `@jamesdadams/openfox`, not the official `openfox`
+package. Everything below still applies, with four differences:
+
+1. **Identity lives in `package.json`** — `name`, `version`, `repository`, `homepage`,
+   `bugs` and the `openfoxDistribution` block. Never hardcode a fork value in `src/`:
+   `tsup` bakes `openfoxDistribution` into the build through
+   `process.env.OPENFOX_DISTRIBUTION`, and `src/server/utils/distribution.ts` is the only
+   reader (update engine, update routes, agent prompt).
+2. **Branches behind the channels** — `openfoxDistribution.branches` maps `stable` →
+   `main`, `pre-release` → `pre-release`, `dev` → `develop`. A channel whose branch does not
+   exist on the fork reports itself as unavailable instead of falling back to upstream.
+3. **`prepublishOnly` needs a reachable LLM** — it runs `build` + `verify:pack` +
+   `test:publish:e2e`. There is usually no local model server here, so publish with the
+   fork script, which points the full-stack test at your production provider:
+
+   ```bash
+   npm run publish:fork 2>&1 | tail -10
+   ```
+
+   `npm run publish:fork` is `OPENFOX_PUBLISH_E2E_LLM=prod npm publish`. To skip the
+   full-stack test entirely: `npm run build && npm run verify:pack && npm publish`.
+
+4. **Version majors are the fork's own** — the fork is `3.x` while the official package is
+   `2.x`, which keeps the fork "newer" than any official release so `openfox update` never
+   proposes a downgrade. Bump the major only for a breaking fork release.
+
+After publishing, push the tag and open the release against the fork:
+
+```bash
+git push --follow-tags origin develop
+gh release create "$(git describe --tags --abbrev=0)" --generate-notes
+```
+
 ## Overview
 
 OpenFox ships frequently — 2–3 patch versions per day.

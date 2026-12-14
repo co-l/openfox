@@ -366,6 +366,11 @@ export interface UseModelSearchOptions {
   onEscape?: () => void
   /** Number of extra items after the model list (e.g. "Manage providers") */
   extraItemCount?: number
+  /**
+   * Restrict which provider/model pairs are offered. Omit to offer everything;
+   * an agent type backed by a single provider uses this to narrow the picker.
+   */
+  isModelAllowed?: (providerId: string, modelId: string) => boolean
 }
 
 export interface UseModelSearchReturn {
@@ -386,6 +391,7 @@ export function useModelSearch({
   onSelect,
   onEscape,
   extraItemCount = 0,
+  isModelAllowed,
 }: UseModelSearchOptions): UseModelSearchReturn {
   const [searchQuery, setSearchQuery] = useState('')
   const [highlightedIndex, setHighlightedIndex] = useState(-1)
@@ -394,19 +400,22 @@ export function useModelSearch({
 
   // Compute visible providers and their models, filtered by search query
   const visibleGroups = useMemo(() => {
+    const allow = (providerId: string, modelId: string) => isModelAllowed?.(providerId, modelId) ?? true
     if (searchQuery.trim()) {
       return providers
         .map((p) => ({
           provider: p,
-          models: getVisibleModels(p).filter((m) => modelMatchesQuery(m, searchQuery)),
+          models: getVisibleModels(p).filter((m) => allow(p.id, m.id) && modelMatchesQuery(m, searchQuery)),
         }))
         .filter((g) => g.models.length > 0)
     }
-    return providers.map((p) => ({
-      provider: p,
-      models: getVisibleModels(p),
-    }))
-  }, [providers, searchQuery])
+    return providers
+      .map((p) => ({
+        provider: p,
+        models: getVisibleModels(p).filter((m) => allow(p.id, m.id)),
+      }))
+      .filter((g) => g.models.length > 0)
+  }, [providers, searchQuery, isModelAllowed])
 
   // Flat list of all visible model items for keyboard navigation
   const flatItems = useMemo(

@@ -38,6 +38,8 @@ import { StepPanel } from './workflows/StepPanel'
 import { scriptsResource } from '../../lib/resources'
 import { TransitionPanel } from './workflows/TransitionPanel'
 import { CONDITION_LABELS, CONDITION_TYPES, resolveAgent } from './workflows/layout'
+import { usePlugins } from '../../hooks/usePlugins'
+import { useLocaleStore } from '../../stores/locale'
 import type { WorkflowScope } from '@shared/types.js'
 import { useT } from '../../hooks/useT'
 
@@ -72,6 +74,7 @@ const DEFAULT_STEPS: WorkflowStep[] = []
 
 export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: WorkflowsModalProps) {
   const t = useT()
+  const locale = useLocaleStore((state) => state.locale)
   const { data: workflowsData, loading } = useResource(workflowsResource, projectDir)
   const defaults = workflowsData?.defaults ?? []
   const userItems = workflowsData?.userItems ?? []
@@ -115,6 +118,8 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
   const [_saving, setSaving] = useState(false)
   const { data } = useResource(agentsResource, projectDir)
   const agentTypes = useMemo(() => (data ? [...data.defaults, ...data.userItems, ...data.projectItems] : []), [data])
+  const { contributions } = usePlugins()
+  const pluginStepTypes = useMemo(() => contributions.workflowStepTypes ?? [], [contributions.workflowStepTypes])
 
   const [_confirmDeleteId] = useState<string | null>(null)
 
@@ -298,6 +303,13 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
     return isDefault
       ? await workflowDefaultResource.refresh(workflowId, projectDir)
       : await workflowResource.refresh(workflowId, projectDir, scope)
+  }
+
+  const handleView = async (workflowId: string, scope?: WorkflowScope) => {
+    setEditingScope(scope)
+    const content = await fetchWorkflowContent(workflowId, scope)
+    if (!content) return
+    populateForm(content, { editingId: workflowId, isReadOnly: true, selectedNodeKey: null, selectedEdgeKey: null })
   }
 
   const handleDuplicate = async (workflowId: string, scope?: WorkflowScope) => {
@@ -503,7 +515,8 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
     [updateTransition],
   )
 
-  const resolveStepLabel = (step: WorkflowStep) => step.name?.trim() || resolveAgent(step, agentTypes).name
+  const resolveStepLabel = (step: WorkflowStep) =>
+    step.name?.trim() || resolveAgent(step, agentTypes, pluginStepTypes, locale).name
 
   const getSelectedEdgeInfo = () => {
     if (!selectedEdgeKey) return null
@@ -655,6 +668,7 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
                 selectedEdgeKey={selectedEdgeKey}
                 startConditionLabel={startConditionLabel}
                 agentTypes={agentTypes}
+                pluginStepTypes={pluginStepTypes}
                 isReadOnly={isReadOnly}
                 onSelectNode={(id) => {
                   if (id === null) {
@@ -880,6 +894,7 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
                         subGroup={'subGroup' in edgeInfo ? edgeInfo.subGroup : undefined}
                         fromStep={edgeInfo.type === 'step' ? step : undefined}
                         agentTypes={agentTypes}
+                        pluginStepTypes={pluginStepTypes}
                         transitionIndex={transIdx}
                         totalTransitions={totalTransitions}
                         onUpdateCondition={(when) => handleUpdateTransitionCondition(selectedEdgeKey!, when)}
@@ -920,6 +935,7 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
                   step={selectedStep}
                   isEntry={selectedStep.id === formEntryStep}
                   agentTypes={agentTypes}
+                  pluginStepTypes={pluginStepTypes}
                   scripts={scripts}
                   transitionCount={selectedStep.transitions.length}
                   templateVariables={templateVariables}
@@ -967,9 +983,10 @@ export function WorkflowsModal({ isOpen, onClose, initialEditId, projectDir }: W
             items={defaults}
             renderActions={(wf) => (
               <>
-                <EditButton onClick={() => handleDuplicate(wf.id)}>
+                <EditButton onClick={() => handleView(wf.id, 'builtin')}>
                   <EyeIcon />
                 </EditButton>
+                <DuplicateIcon onClick={() => handleDuplicate(wf.id)} />
               </>
             )}
           />

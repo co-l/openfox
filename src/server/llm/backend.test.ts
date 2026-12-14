@@ -123,6 +123,26 @@ describe('backend', () => {
     })
   })
 
+  describe('getBackendCapabilities', () => {
+    it('never returns undefined for a plugin-contributed backend', () => {
+      // A plugin can register a provider whose backend the host does not know.
+      // Returning undefined here crashed a chat turn on `.supportsTopK`.
+      const caps = getBackendCapabilities('laya')
+      expect(caps).toBeDefined()
+      expect(typeof caps.supportsTopK).toBe('boolean')
+
+      const unknownCaps = getBackendCapabilities('some-future-backend' as never)
+      expect(unknownCaps).toBeDefined()
+      expect(typeof unknownCaps.supportsTopK).toBe('boolean')
+    })
+
+    it('treats laya as a transport-only engine with no sampling knobs', () => {
+      const caps = getBackendCapabilities('laya')
+      expect(caps.supportsTopK).toBe(false)
+      expect(caps.supportsChatTemplateKwargs).toBe(false)
+    })
+  })
+
   describe('getBackendDisplayName', () => {
     it('returns friendly names for all backends', () => {
       const cases: Record<Backend, string> = {
@@ -135,6 +155,7 @@ describe('backend', () => {
         'opencode-go': 'OpenCode Go',
         openai: 'OpenAI',
         anthropic: 'Anthropic',
+        laya: 'Laya',
         unknown: 'Other',
       }
 

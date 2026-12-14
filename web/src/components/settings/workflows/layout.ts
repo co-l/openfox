@@ -1,5 +1,6 @@
 import type { WorkflowStep } from '../../../lib/workflows-actions'
 import type { AgentInfo } from '../../../lib/agents-actions'
+import type { LocalizedString, PluginWorkflowStepTypeView } from '@shared/plugin.js'
 
 export const NODE_W = 150
 /** Baseline height of a one-line card with no description. */
@@ -45,6 +46,24 @@ export const STEP_TYPES = [
   { value: 'user', label: 'User (pause)' },
   { value: 'parallel', label: 'Parallel' },
 ] as const
+
+export interface StepTypeOption {
+  value: string
+  /** Localized label, so a plugin-contributed type reads correctly in FR. */
+  label: LocalizedString
+}
+
+/**
+ * Built-in step types plus every step type contributed by a plugin. Plugin
+ * entries carry the `pluginType` id and the declarative parameter schema the
+ * step panel renders generically — the core knows no plugin by name.
+ */
+export function getStepTypeOptions(pluginStepTypes: readonly PluginWorkflowStepTypeView[] = []): StepTypeOption[] {
+  return [
+    ...STEP_TYPES.map((s) => ({ value: s.value as string, label: { en: s.label, fr: s.label } })),
+    ...pluginStepTypes.map((s) => ({ value: `plugin:${s.id}`, label: s.label })),
+  ]
+}
 
 export interface LayoutNode {
   id: string
@@ -170,7 +189,12 @@ export interface DragState {
   mouseY: number
 }
 
-export function resolveAgent(step: WorkflowStep, agentTypes: AgentInfo[]): { name: string; color: string } {
+export function resolveAgent(
+  step: WorkflowStep,
+  agentTypes: AgentInfo[],
+  pluginStepTypes: readonly PluginWorkflowStepTypeView[] = [],
+  locale: 'en' | 'fr' = 'en',
+): { name: string; color: string } {
   if (step.type === 'agent') {
     const agent = agentTypes.find((a) => a.id === step.agentId)
     return { name: agent?.name ?? (step.agentId || 'Agent'), color: agent?.color || '#3b82f6' }
@@ -184,6 +208,15 @@ export function resolveAgent(step: WorkflowStep, agentTypes: AgentInfo[]): { nam
   }
   if (step.type === 'parallel') {
     return { name: 'Parallel', color: '#06b6d4' }
+  }
+  if (step.type === 'plugin') {
+    const contributed = pluginStepTypes.find((s) => s.id === step.pluginType)
+    // Plugin labels are localized pairs: resolve them for the active UI locale.
+    const label = contributed ? (locale === 'fr' ? contributed.label.fr : contributed.label.en) : undefined
+    return {
+      name: label ?? step.pluginType ?? 'Plugin',
+      color: contributed?.color || '#8b5cf6',
+    }
   }
   return { name: 'Shell', color: '#22c55e' }
 }
@@ -199,6 +232,8 @@ export function computeLayout(
   startConditionLabel: string,
   agentTypes: AgentInfo[],
   terminalPositions?: TerminalPositions,
+  pluginStepTypes: readonly PluginWorkflowStepTypeView[] = [],
+  locale: 'en' | 'fr' = 'en',
 ) {
   const canvasW = BACK_MARGIN + PAD + NODE_W + COL_GAP + NODE_W + PAD + BACK_MARGIN
   const centerX = canvasW / 2
@@ -210,7 +245,8 @@ export function computeLayout(
   const posMap = new Map<string, { cx: number; cy: number; w: number; h: number }>()
 
   const leftSteps = steps.filter(
-    (s) => s.type === 'agent' || s.type === 'shell' || s.type === 'user' || s.type === 'parallel',
+    (s) =>
+      s.type === 'agent' || s.type === 'shell' || s.type === 'user' || s.type === 'parallel' || s.type === 'plugin',
   )
   const rightSteps = steps.filter((s) => s.type === 'sub_agent')
   const hasRight = rightSteps.length > 0
@@ -238,7 +274,7 @@ export function computeLayout(
   const startY = startCy + TERM_H / 2 + GAP_Y
 
   const describeStep = (step: WorkflowStep) => {
-    const { name: agentName, color } = resolveAgent(step, agentTypes)
+    const { name: agentName, color } = resolveAgent(step, agentTypes, pluginStepTypes, locale)
     const label = step.name?.trim() || agentName
     const titleLines = wrapTitle(label)
     const hasSublabel = agentName !== label

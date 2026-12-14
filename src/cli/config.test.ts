@@ -75,6 +75,40 @@ describe('config', () => {
       expect(loaded.defaultModelSelection).toBe('test-123/test-model')
     })
 
+    it('accepts a plugin-contributed backend (laya) instead of failing validation', async () => {
+      // Regression: a provider carrying a backend missing from the Zod enum made
+      // `parse` throw, and the silent catch returned an EMPTY config — wiping
+      // every provider and MCP server on the next save.
+      const config = {
+        providers: [
+          {
+            id: 'laya-1',
+            name: 'Laya',
+            url: 'http://127.0.0.1:0',
+            backend: 'laya',
+            transportAdapter: 'laya-transport',
+            models: [{ id: 'triage', contextWindow: 73728, source: 'user' }],
+            isActive: false,
+            createdAt: new Date().toISOString(),
+          },
+        ],
+      }
+      await writeFile(join(TEST_DIR, 'production', 'config.json'), JSON.stringify(config))
+      const loaded = await loadGlobalConfig('production')
+
+      expect(loaded.providers).toHaveLength(1)
+      expect(loaded.providers[0]?.backend).toBe('laya')
+    })
+
+    it('throws instead of silently returning an empty config when the file is invalid', async () => {
+      // An unparseable provider must not degrade into `providers: []`: the next
+      // save would persist that emptiness and destroy the user's setup.
+      const config = { providers: [{ id: 'x', backend: 'not-a-real-backend' }] }
+      await writeFile(join(TEST_DIR, 'production', 'config.json'), JSON.stringify(config))
+
+      await expect(loadGlobalConfig('production')).rejects.toThrow(/Invalid OpenFox config/)
+    })
+
     it('preserves llm timeout config', async () => {
       const config = {
         providers: [],

@@ -232,6 +232,13 @@ Every file in `.openfox/` must be **committable** and **meaningful in the projec
 **Scripts:** Reusable LLM-free shell commands live as `{id}.script.md` in global `{configDir}/scripts/` or project `.openfox/scripts/` (committable). They are managed from **More options → Scripts** and referenced from a workflow `shell` step via `scriptId`. Prefer a script over an `agent` step for deterministic work — no tokens, no hallucination. A script can ask the human a question mid-run with the same mechanism as `ask_user`: call `openfox ask --question "…" [--type choice --option A --option B]` — the server injects `OPENFOX_SERVER_URL`/`OPENFOX_SESSION_ID`, the question is registered in the shared pending-question registry and rendered above the composer (`ScriptQuestionBanner`), and the answer is printed on stdout (exit 0 answered, 2 skipped, 1 error).
 
 **Plugins:** When asked to create or edit a plugin, read [docs/PLUGINS.md](docs/PLUGINS.md) — the authoritative reference for the `openfox/plugin` contract (manifest, registry API, UI slots, settings, hooks, RPC, transitions, versioning, trust model). For host internals (lifecycle, install pipeline, wiring) see [docs/PLUGIN-ARCHITECTURE.md](docs/PLUGIN-ARCHITECTURE.md). The reference implementation lives in [examples/hello-plugin](examples/hello-plugin). Plugins run in-process with full trust; never load project-local plugin code from a cloned repo.
+**Plugin seams beyond the basics:** a plugin can contribute a workflow step type
+(`registry.registerWorkflowStepType` → steps stored as `type: 'plugin'`, executed by
+`src/server/workflows/executor.ts` via `src/server/plugins/workflow-step-types.ts`), gate a
+tool at runtime with `available()` (hides it from the model when false), and return
+`metadata.pluginMetadata` from a tool for a declarative chat card. The web renders plugin
+step parameters and metadata from those declarative schemas — never add plugin-specific code
+to the core or the web.
 
 ## TDD Workflow
 

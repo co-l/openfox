@@ -16,11 +16,59 @@ _Workflows — Contract-driven execution pipeline_
 ## Quick Start
 
 ```bash
-npm i -g openfox
+npm i -g @jamesdadams/openfox
 openfox
 ```
 
 On first run, OpenFox automatically detects your local LLM backend (vLLM, sglang, ollama, llamacpp) and configures itself.
+
+## Coming from the Official OpenFox
+
+This is a fork of [co-l/openfox](https://github.com/co-l/openfox), published on npm as
+[`@jamesdadams/openfox`](https://www.npmjs.com/package/@jamesdadams/openfox). The package is
+versioned `3.x` because it carries features the official package no longer ships.
+
+Switch with a clean uninstall first — keeping both installed leaves two `openfox`
+executables on your PATH and `openfox install` refreshes the launcher to whichever one it
+was run from:
+
+```bash
+npm uninstall -g openfox
+npm i -g @jamesdadams/openfox
+openfox install          # refresh the persistent launcher (~/.local/bin/openfox)
+openfox service install  # only if you run OpenFox as a systemd/launchd service
+openfox
+```
+
+Your configuration and history are kept: the fork reads the same directories as the
+official package (`~/Library/Application Support/openfox` on macOS, `~/.config/openfox` +
+`~/.local/share/openfox` on Linux, `%APPDATA%\openfox` on Windows), so sessions, projects,
+providers and plugins carry over unchanged.
+
+### Going back to the official package
+
+```bash
+npm uninstall -g @jamesdadams/openfox
+npm i -g openfox
+openfox install
+```
+
+Take a backup first (`openfox backup create`): this fork is `3.x` and the official package
+is `2.x`, and a downgrade of the shared `sessions.db` is not supported.
+
+### Update channels
+
+`openfox update` follows this fork on every channel — the upstream package is never
+installed by an update:
+
+| Channel       | Source                                            |
+| ------------- | ------------------------------------------------- |
+| `stable`      | npm `latest` of `@jamesdadams/openfox`            |
+| `pre-release` | the `pre-release` branch of `JamesDAdams/openfox` |
+| `dev`         | the `develop` branch of `JamesDAdams/openfox`     |
+
+The channel → branch mapping lives in `package.json` → `openfoxDistribution`; a fork only
+edits that block, never the sources.
 
 ## What's New in 2.0
 

@@ -6,6 +6,14 @@ import { VERSION } from '../constants.js'
 import { cliT } from './i18n.js'
 import type { Mode } from './main.js'
 import { createBackup } from '../server/backup/index.js'
+import {
+  getBranchForChannel,
+  getInstallTarget,
+  getNpmVersionTarget,
+  getOpenFoxDistribution,
+  parseRemoteUrls,
+  pickRemoteForRepository,
+} from '../server/utils/distribution.js'
 
 function npm(args: string[], inherit = false): { ok: boolean; stdout: string } {
   const win = process.platform === 'win32'
@@ -33,8 +41,63 @@ function git(args: string[], cwd?: string): { ok: boolean; stdout: string; stder
   }
 }
 
+export interface PackageManifestLike {
+  name?: unknown
+  bin?: unknown
+}
+
 /**
- * Locate the OpenFox source checkout that owns the running CLI. Update must
+ * A package belongs to this install when its name is the configured
+ * distribution package, the upstream `openfox`, or when it declares an
+ * `openfox` executable. The name alone is not enough: a fork publishes under a
+ * scope, and tests/builds read package.json before the distribution config is
+ * injected.
+ */
+export function isOpenFoxPackage(pkg: PackageManifestLike | undefined, expectedName: string): boolean {
+  if (!pkg) return false
+  if (pkg.name === expectedName || pkg.name === 'openfox') return true
+  if (typeof pkg.bin === 'string') return true
+  if (pkg.bin && typeof pkg.bin === 'object' && 'openfox' in (pkg.bin as Record<string, unknown>)) return true
+  return false
+}
+
+function readPackageManifest(dir: string): PackageManifestLike | undefined {
+  const pkgPath = join(dir, 'package.json')
+  if (!existsSync(pkgPath)) return undefined
+  try {
+    return JSON.parse(readFileSync(pkgPath, 'utf-8')) as PackageManifestLike
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Walk up from `startDir` and keep the OUTERMOST directory whose package.json
+ * belongs to OpenFox. The build copies package.json into dist/, so the first
+ * match is the copy inside dist — keeping the outermost one yields the install
+ * root, and a source checkout is recognised as such instead of looking like a
+ * build-only directory.
+ */
+export function findPackageRoot(
+  startDir: string,
+  expectedName: string,
+  readManifest: (dir: string) => PackageManifestLike | undefined = readPackageManifest,
+  maxDepth = 8,
+): string | undefined {
+  let dir = startDir
+  let found: string | undefined
+
+  for (let depth = 0; depth < maxDepth; depth++) {
+    if (isOpenFoxPackage(readManifest(dir), expectedName)) found = dir
+    const parent = dirname(dir)
+    if (parent === dir) break
+    dir = parent
+  }
+  return found
+}
+
+/**
+ * Locate the OpenFox package directory that owns the running CLI. Update must
  * never touch the cwd: when triggered from the UI the server runs inside the
  * user's project, which is usually a git repo of its own.
  */
@@ -45,27 +108,16 @@ function resolveInstallRoot(): string | undefined {
   } catch {
     return undefined
   }
-  for (let depth = 0; depth < 6; depth++) {
-    const pkgPath = join(dir, 'package.json')
-    if (existsSync(pkgPath)) {
-      try {
-        const pkg = JSON.parse(readFileSync(pkgPath, 'utf-8')) as { name?: string }
-        if (pkg.name === 'openfox') return dir
-      } catch {
-        // keep walking
-      }
-    }
-    const parent = dirname(dir)
-    if (parent === dir) return undefined
-    dir = parent
-  }
-  return undefined
+  return findPackageRoot(dir, getOpenFoxDistribution().package)
 }
 
 /**
  * Verify the candidate directory is a git checkout owned by OpenFox. It must
  * be a repo toplevel itself, never the caller's cwd or a subdirectory of
  * another repository.
+ *
+ * Only a source checkout passes; an npm install has no `.git` of its own and
+ * must update from the registry instead.
  */
 function resolveGitCheckout(): string | undefined {
   const installRoot = resolveInstallRoot()
@@ -82,6 +134,19 @@ function resolveGitCheckout(): string | undefined {
     return undefined
   }
   return resolvedRoot
+}
+
+/**
+ * Name of the git remote tracking the distribution repository. Read from the
+ * install checkout, never from the caller's cwd; defaults to `origin` when the
+ * install is not a checkout (npm install) or declares no remote.
+ */
+function resolveRemote(repository: string): string {
+  const installRoot = resolveInstallRoot()
+  if (!installRoot) return 'origin'
+  const remotes = git(['remote', '-v'], installRoot)
+  if (!remotes.ok || !remotes.stdout) return 'origin'
+  return pickRemoteForRepository(parseRemoteUrls(remotes.stdout), repository)
 }
 
 async function resolveChannel(mode: Mode = 'production'): Promise<string> {
@@ -109,63 +174,63 @@ export async function runUpdate(
 ): Promise<number> {
   const mode = options.mode ?? (process.env['NODE_ENV'] === 'test' ? 'test' : 'production')
   const channel = options.channel ?? (await resolveChannel(mode))
-  const gitBranch = channel === 'pre-release' ? 'pre-release' : channel === 'dev' ? 'develop' : null
+  const distribution = getOpenFoxDistribution()
+  const gitBranch = getBranchForChannel(channel, distribution)
+  const remote = gitBranch ? resolveRemote(distribution.repository) : null
 
   let latest = ''
   let installTarget: string
 
   if (gitBranch) {
-    const tagCheck = git(['describe', '--tags', '--abbrev=0', `origin/${gitBranch}`])
+    const checkout = resolveGitCheckout()
+    const gitRemote = remote ?? 'origin'
+
+    // Refresh the branch so the version reflects the remote, not a stale ref.
+    if (checkout) git(['fetch', gitRemote, gitBranch, '--no-tags'], checkout)
+
+    const ref = `${gitRemote}/${gitBranch}`
+    const tagCheck = git(['describe', '--tags', '--abbrev=0', ref])
     if (tagCheck.ok && tagCheck.stdout) {
       latest = tagCheck.stdout.replace(/^v/, '')
     } else {
-      const commitCheck = git(['rev-parse', '--short', `origin/${gitBranch}`])
+      const commitCheck = git(['rev-parse', '--short', ref])
       if (commitCheck.ok && commitCheck.stdout) {
         latest = commitCheck.stdout
       }
     }
 
-    if (!latest) {
-      const view = npm(['view', `openfox@${channel}`, 'version'])
-      if (view.ok && view.stdout) {
-        latest = view.stdout
-        installTarget = `openfox@${channel}`
-      } else {
-        const fallbackView = npm(['view', 'openfox', 'version'])
-        if (fallbackView.ok && fallbackView.stdout) {
-          latest = fallbackView.stdout
-        }
-        installTarget = `git+https://github.com/co-l/openfox.git#${gitBranch}`
-      }
-    } else {
-      installTarget = `git+https://github.com/co-l/openfox.git#${gitBranch}`
-    }
+    const npmTarget = getNpmVersionTarget(channel, distribution)
+    const published = npm(['view', npmTarget, 'version'])
 
-    // A git target only installs when there is a source checkout to pull, or
-    // when npm can actually build the git URL. Report the dead end instead of
-    // silently "updating" to the same version.
-    if (!resolveGitCheckout() && latest === VERSION) {
+    if (!latest && published.ok && published.stdout) {
+      latest = published.stdout
+      installTarget = `${distribution.package}@${channel}`
+    } else if (!latest) {
+      // Neither the branch nor a published build exists on the distribution:
+      // report the dead end instead of installing a channel that is not there.
       console.error(
         cliT({
-          en: `Channel "${channel}" is not available from this install: no source checkout to update and no published "${channel}" build. Stay on the stable channel.`,
-          fr: `Le canal « ${channel} » n’est pas disponible depuis cette installation : aucun dépôt source à mettre à jour et aucune version « ${channel} » publiée. Restez sur le canal stable.`,
+          en: `Channel "${channel}" is not available: the "${gitBranch}" branch does not exist on ${distribution.repository} and no "${channel}" build is published for ${distribution.package}. Stay on the stable channel.`,
+          fr: `Le canal « ${channel} » n’est pas disponible : la branche « ${gitBranch} » n’existe pas sur ${distribution.repository} et aucune version « ${channel} » n’est publiée pour ${distribution.package}. Restez sur le canal stable.`,
         }),
       )
       return 1
+    } else {
+      installTarget = getInstallTarget(gitBranch, distribution)
     }
   } else {
-    const view = npm(['view', 'openfox', 'version'])
+    const view = npm(['view', distribution.package, 'version'])
     if (!view.ok) {
       console.error(
         cliT({
-          en: 'Failed to check the latest version (npm view openfox version)',
-          fr: 'Échec de la vérification de la dernière version (npm view openfox version)',
+          en: `Failed to check the latest version (npm view ${distribution.package} version)`,
+          fr: `Échec de la vérification de la dernière version (npm view ${distribution.package} version)`,
         }),
       )
       return 1
     }
     latest = view.stdout
-    installTarget = 'openfox@latest'
+    installTarget = getInstallTarget(null, distribution)
   }
 
   if (VERSION === latest) {
@@ -194,10 +259,10 @@ export async function runUpdate(
   if (gitBranch) {
     const checkout = resolveGitCheckout()
     if (checkout) {
+      // The branch was fetched while resolving the latest version.
       const steps: Array<[string, string[]]> = [
-        ['fetch', ['fetch', 'origin', gitBranch]],
         ['checkout', ['checkout', gitBranch]],
-        ['pull', ['pull', 'origin', gitBranch]],
+        ['pull', ['pull', remote ?? 'origin', gitBranch]],
       ]
       for (const [label, args] of steps) {
         const result = git(args, checkout)
@@ -228,7 +293,7 @@ export async function runUpdate(
       return 1
     }
   } else {
-    if (!npm(['install', '-g', 'openfox@latest'], true).ok) {
+    if (!npm(['install', '-g', installTarget], true).ok) {
       return 1
     }
   }

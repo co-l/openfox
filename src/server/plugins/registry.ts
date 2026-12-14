@@ -24,6 +24,8 @@ import type {
   PluginTool,
   PluginTransitionContext,
   PluginVcsProvider,
+  PluginWorkflowStepType,
+  PluginAgentType,
 } from '../../plugin/index.js'
 import type {
   PluginContributionSummary,
@@ -61,6 +63,8 @@ type Kind =
   | 'dangerLevel'
   | 'vcsProvider'
   | 'thinkingGuard'
+  | 'workflowStepType'
+  | 'agentType'
 
 interface Owned<T> {
   pluginId: string
@@ -211,6 +215,14 @@ export class PluginRegistry implements ProviderPluginRegistry, PluginRegistryCon
     this.register('thinkingGuard', guard.id, guard)
   }
 
+  registerWorkflowStepType(stepType: PluginWorkflowStepType): void {
+    this.register('workflowStepType', stepType.id, stepType)
+  }
+
+  registerAgentType(agentType: PluginAgentType): void {
+    this.register('agentType', agentType.id, agentType)
+  }
+
   notify(request: PluginNotificationRequest): void {
     this.context.notify(request)
   }
@@ -284,6 +296,20 @@ export class PluginRegistry implements ProviderPluginRegistry, PluginRegistryCon
     }))
   }
 
+  getWorkflowStepTypes(): { pluginId: string; stepType: PluginWorkflowStepType }[] {
+    return this.listOwned<PluginWorkflowStepType>('workflowStepType').map((entry) => ({
+      pluginId: entry.pluginId,
+      stepType: entry.value,
+    }))
+  }
+
+  getAgentTypes(): { pluginId: string; agentType: PluginAgentType }[] {
+    return this.listOwned<PluginAgentType>('agentType').map((entry) => ({
+      pluginId: entry.pluginId,
+      agentType: entry.value,
+    }))
+  }
+
   getSettingsSchema(pluginId: string): PluginSettingsSchema | undefined {
     return this.get<PluginSettingsSchema>('settings', pluginId)
   }
@@ -315,6 +341,30 @@ export class PluginRegistry implements ProviderPluginRegistry, PluginRegistryCon
         label: entry.value.label,
         ...(entry.value.description ? { description: entry.value.description } : {}),
         ...(entry.value.badgeTone ? { badgeTone: entry.value.badgeTone } : {}),
+      })),
+      workflowStepTypes: this.listOwned<PluginWorkflowStepType>('workflowStepType').map((entry) => ({
+        id: entry.value.id,
+        pluginId: entry.pluginId,
+        label: entry.value.label,
+        ...(entry.value.description ? { description: entry.value.description } : {}),
+        ...(entry.value.icon ? { icon: entry.value.icon } : {}),
+        ...(entry.value.color ? { color: entry.value.color } : {}),
+        ...(entry.value.results && entry.value.results.length > 0 ? { results: entry.value.results } : {}),
+        parameters: entry.value.parameters,
+      })),
+      agentTypes: this.listOwned<PluginAgentType>('agentType').map((entry) => ({
+        id: entry.value.id,
+        pluginId: entry.pluginId,
+        label: entry.value.label,
+        ...(entry.value.description ? { description: entry.value.description } : {}),
+        ...(entry.value.icon ? { icon: entry.value.icon } : {}),
+        ...(entry.value.color ? { color: entry.value.color } : {}),
+        providerId: entry.value.providerId,
+        ...(entry.value.models && entry.value.models.length > 0 ? { models: entry.value.models } : {}),
+        ...(entry.value.configFields && entry.value.configFields.length > 0
+          ? { configFields: entry.value.configFields }
+          : {}),
+        ...(entry.value.hidesChatOptions ? { hidesChatOptions: true } : {}),
       })),
     }
   }
@@ -377,6 +427,8 @@ export class PluginRegistry implements ProviderPluginRegistry, PluginRegistryCon
       dangerLevels: count('dangerLevel'),
       vcsProviders: count('vcsProvider'),
       thinkingGuards: count('thinkingGuard'),
+      workflowStepTypes: count('workflowStepType'),
+      agentTypes: count('agentType'),
     }
   }
 

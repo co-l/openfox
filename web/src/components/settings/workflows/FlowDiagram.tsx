@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react'
 import type { WorkflowStep } from '../../../lib/workflows-actions'
 import type { AgentInfo } from '../../../lib/agents-actions'
+import type { PluginWorkflowStepTypeView } from '@shared/plugin.js'
 import {
   computeLayout,
   LINE_H,
@@ -14,6 +15,7 @@ import {
   type DragState,
 } from './layout'
 import { useT } from '../../../hooks/useT'
+import { useLocaleStore } from '../../../stores/locale'
 
 const MIN_ZOOM = 0.4
 const MAX_ZOOM = 3
@@ -28,6 +30,8 @@ interface FlowDiagramProps {
   selectedEdgeKey: string | null
   startConditionLabel: string
   agentTypes: AgentInfo[]
+  /** Step types contributed by plugins, rendered from their declarative schema. */
+  pluginStepTypes?: PluginWorkflowStepTypeView[]
   isReadOnly: boolean
   onSelectNode: (id: string | null) => void
   /** Persist a manually dragged card position (canvas units). */
@@ -52,6 +56,7 @@ export function FlowDiagram({
   selectedEdgeKey,
   startConditionLabel,
   agentTypes,
+  pluginStepTypes = [],
   isReadOnly,
   onSelectNode,
   onMoveStep,
@@ -66,6 +71,7 @@ export function FlowDiagram({
   onDeleteTransition,
 }: FlowDiagramProps) {
   const t = useT()
+  const locale = useLocaleStore((state) => state.locale)
   const svgRef = useRef<SVGSVGElement>(null)
   const dragEndedRef = useRef(false)
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null)
@@ -89,8 +95,8 @@ export function FlowDiagram({
   const containerRef = useRef<HTMLDivElement>(null)
 
   const { nodes, edges, width, height, minX, minY, posMap } = useMemo(
-    () => computeLayout(steps, entryStep, startConditionLabel, agentTypes, terminalPositions),
-    [steps, entryStep, startConditionLabel, agentTypes, terminalPositions],
+    () => computeLayout(steps, entryStep, startConditionLabel, agentTypes, terminalPositions, pluginStepTypes, locale),
+    [steps, entryStep, startConditionLabel, agentTypes, terminalPositions, pluginStepTypes, locale],
   )
 
   // The canvas is infinite: dropping a card left of / above the origin extends
@@ -805,7 +811,12 @@ export function FlowDiagram({
         viewBox={`${minX} ${minY} ${width} ${height}`}
         width={width * zoom}
         height={height * zoom}
-        style={{ transform: `translate(${pan.x}px, ${pan.y}px)`, overflow: 'visible' }}
+        style={{
+          transform: `translate(${pan.x}px, ${pan.y}px)`,
+          overflow: 'visible',
+          marginLeft: 'auto',
+          marginRight: 'auto',
+        }}
         className="block"
         preserveAspectRatio="xMidYMin meet"
         onMouseMove={handleMouseMove}

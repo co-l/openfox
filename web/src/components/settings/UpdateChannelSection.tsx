@@ -36,7 +36,10 @@ export function UpdateChannelSection({
           className="w-full px-3 py-2 text-sm bg-bg-primary border border-border rounded-lg text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-primary"
         >
           <option value="stable">
-            {t({ en: 'Stable (recommended, official releases)', fr: 'Stable (recommandé, versions officielles)' })}
+            {t({
+              en: 'Stable (recommended, published releases)',
+              fr: 'Stable (recommandé, versions publiées)',
+            })}
           </option>
           <option value="pre-release">
             {t({

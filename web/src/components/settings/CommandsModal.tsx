@@ -17,14 +17,13 @@ import {
   ConfirmButton,
   DeleteIcon,
   DuplicateIcon,
-  ErrorBanner,
   DestinationSelector,
-  ModalActions,
-} from './CRUDModal'
-import { ItemsHeader } from '../shared/ItemsHeader'
-import { CRUDListScaffold } from './CRUDListScaffold'
-import { NameIdFields } from './FormFields'
-import { useCRUDForm } from './useCRUDForm'
+  NameIdFields,
+  CRUDListScaffold,
+  ItemsHeader,
+  useCRUDForm,
+} from './crud-kit'
+import { CRUDEditModal } from './CRUDEditModal'
 import { useT } from '../../hooks/useT'
 
 interface CommandsModalProps {
@@ -348,7 +347,7 @@ export function CommandsModal({ isOpen, onClose, initialEditId, projectDir }: Co
 
   if (view === 'edit') {
     return (
-      <Modal
+      <CRUDEditModal
         isOpen={isOpen}
         onClose={handleCancel}
         title={
@@ -356,75 +355,62 @@ export function CommandsModal({ isOpen, onClose, initialEditId, projectDir }: Co
             ? t({ en: 'Edit Command', fr: 'Modifier la commande' })
             : t({ en: 'New Command', fr: 'Nouvelle commande' })
         }
-        size="xl"
-        footer={
-          <ModalActions
-            onCancel={handleCancel}
-            onSave={handleSave}
-            saving={saving}
-            saveDisabled={!formData.name || !formData.prompt}
-          />
-        }
+        saving={saving}
+        saveDisabled={!formData.name || !formData.prompt}
+        error={formError}
+        onSave={handleSave}
       >
-        <div className="flex flex-col h-full">
-          {formError && <ErrorBanner message={formError} />}
+        <NameIdFields
+          name={formData.name}
+          id={formData.id}
+          nameLabel={t({ en: 'Name', fr: 'Nom' })}
+          idLabel={t({ en: 'ID', fr: 'ID' })}
+          namePlaceholder={t({ en: 'My Command', fr: 'Ma commande' })}
+          idPlaceholder="my-command"
+          readOnlyId={!!editingId && !formData.isDefault}
+          onNameChange={handleNameChange}
+          onIdChange={(id) => setFormData((prev) => ({ ...prev, id }))}
+        />
 
-          <div className="space-y-3 mb-3">
-            <NameIdFields
-              name={formData.name}
-              id={formData.id}
-              nameLabel={t({ en: 'Name', fr: 'Nom' })}
-              idLabel={t({ en: 'ID', fr: 'ID' })}
-              namePlaceholder={t({ en: 'My Command', fr: 'Ma commande' })}
-              idPlaceholder="my-command"
-              readOnlyId={!!editingId && !formData.isDefault}
-              onNameChange={handleNameChange}
-              onIdChange={(id) => setFormData((prev) => ({ ...prev, id }))}
-            />
-
-            <div>
-              <label className="block text-xs text-text-secondary mb-1">
-                {t({ en: 'Agent Mode', fr: 'Mode agent' })}{' '}
-                <span className="text-text-muted">{t({ en: '(optional)', fr: '(facultatif)' })}</span>
-              </label>
-              <select
-                value={formData.agentMode}
-                onChange={(e) => setFormData((prev) => ({ ...prev, agentMode: e.target.value }))}
-                className="w-full px-2 py-1.5 bg-bg-tertiary border border-border rounded text-sm focus:outline-none focus:ring-1 focus:ring-accent-primary"
-              >
-                <option value="">
-                  {t({ en: 'None (keep current mode)', fr: 'Aucun (conserver le mode actuel)' })}
-                </option>
-                {topLevelAgents.map((agent) => (
-                  <option key={agent.id} value={agent.id}>
-                    {agent.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {!editingId && (
-              <DestinationSelector
-                value={formData.destination as 'project' | 'user'}
-                onChange={(v) => setFormData((prev) => ({ ...prev, destination: v }))}
-              />
-            )}
-          </div>
-
-          <div className="flex-1 min-h-[120px] border-t border-border pt-3 flex flex-col">
-            <label className="block text-xs text-text-secondary mb-1">{t({ en: 'Message', fr: 'Message' })}</label>
-            <textarea
-              value={formData.prompt}
-              onChange={(e) => setFormData((prev) => ({ ...prev, prompt: e.target.value }))}
-              placeholder={t({
-                en: 'The message that will be sent when this command is triggered...',
-                fr: 'Le message qui sera envoyé lorsque cette commande est déclenchée...',
-              })}
-              className="h-80 w-full px-3 py-2 bg-bg-tertiary border border-border rounded text-sm font-mono resize-y focus:outline-none focus:ring-1 focus:ring-accent-primary"
-            />
-          </div>
+        <div>
+          <label className="block text-xs text-text-secondary mb-1">
+            {t({ en: 'Agent Mode', fr: 'Mode agent' })}{' '}
+            <span className="text-text-muted">{t({ en: '(optional)', fr: '(facultatif)' })}</span>
+          </label>
+          <select
+            value={formData.agentMode}
+            onChange={(e) => setFormData((prev) => ({ ...prev, agentMode: e.target.value }))}
+            className="w-full px-2 py-1.5 bg-bg-tertiary border border-border rounded text-sm focus:outline-none focus:ring-1 focus:ring-accent-primary"
+          >
+            <option value="">{t({ en: 'None (keep current mode)', fr: 'Aucun (conserver le mode actuel)' })}</option>
+            {topLevelAgents.map((agent) => (
+              <option key={agent.id} value={agent.id}>
+                {agent.name}
+              </option>
+            ))}
+          </select>
         </div>
-      </Modal>
+
+        {!editingId && (
+          <DestinationSelector
+            value={formData.destination as 'project' | 'user'}
+            onChange={(v) => setFormData((prev) => ({ ...prev, destination: v }))}
+          />
+        )}
+
+        <div className="flex-1 min-h-[120px] border-t border-border pt-3 flex flex-col">
+          <label className="block text-xs text-text-secondary mb-1">{t({ en: 'Message', fr: 'Message' })}</label>
+          <textarea
+            value={formData.prompt}
+            onChange={(e) => setFormData((prev) => ({ ...prev, prompt: e.target.value }))}
+            placeholder={t({
+              en: 'The message that will be sent when this command is triggered...',
+              fr: 'Le message qui sera envoyé lorsque cette commande est déclenchée...',
+            })}
+            className="h-80 w-full px-3 py-2 bg-bg-tertiary border border-border rounded text-sm font-mono resize-y focus:outline-none focus:ring-1 focus:ring-accent-primary"
+          />
+        </div>
+      </CRUDEditModal>
     )
   }
 

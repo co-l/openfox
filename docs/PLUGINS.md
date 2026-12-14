@@ -105,14 +105,14 @@ header.
 
 ### Manifest reference
 
-| Field                  | Required   | Description                                                                                                                                                                           |
-| ---------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `openfox.apiVersion`   | yes        | `1` (providers only, legacy) or `2` (full plugin API)                                                                                                                                 |
-| `openfox.entry`        | yes for v2 | Path to the ESM entry point, relative to the package root. `openfox.plugin` is accepted for v1 packages                                                                               |
-| `openfox.displayName`  | no         | Shown in the Plugins tab. Defaults to the package name                                                                                                                                |
-| `openfox.description`  | no         | Shown in the Plugins tab                                                                                                                                                              |
-| `openfox.capabilities` | no         | `providers`, `models`, `settings`, `tools`, `commands`, `skills`, `ui`, `hooks`, `notifications`, `workflows`, `rpc`, `assets`, `transforms`, `dangerLevels`, `vcs`, `thinkingGuards` |
-| `openfox.timeoutMs`    | no         | Per-plugin RPC timeout in ms (default 30 000)                                                                                                                                         |
+| Field                  | Required   | Description                                                                                                                                                                                            |
+| ---------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `openfox.apiVersion`   | yes        | `1` (providers only, legacy) or `2` (full plugin API)                                                                                                                                                  |
+| `openfox.entry`        | yes for v2 | Path to the ESM entry point, relative to the package root. `openfox.plugin` is accepted for v1 packages                                                                                                |
+| `openfox.displayName`  | no         | Shown in the Plugins tab. Defaults to the package name                                                                                                                                                 |
+| `openfox.description`  | no         | Shown in the Plugins tab                                                                                                                                                                               |
+| `openfox.capabilities` | no         | `providers`, `models`, `settings`, `tools`, `commands`, `skills`, `ui`, `hooks`, `notifications`, `workflows`, `rpc`, `assets`, `transforms`, `dangerLevels`, `vcs`, `thinkingGuards`, `workflowSteps` |
+| `openfox.timeoutMs`    | no         | Per-plugin RPC timeout in ms (default 30 000)                                                                                                                                                          |
 
 ### Discovery and lifecycle
 
@@ -183,6 +183,47 @@ registry.registerTool({
   `allowedTools` to be callable.
 - `context` is `{ sessionId, workdir, projectId?, signal? }`.
 - Return `{ success, output?, error? }`; thrown errors become failed tool results.
+- Return `metadata` to render a plugin-specific panel inline in the chat. The host
+  renders the generic shape `metadata.pluginMetadata = { title?, fields?[{ label, value, tone? }], badges?[{ label, tone? }] }`
+  (see `web/src/components/shared/PluginMetadataView.tsx`). Use it instead of
+  shipping React code.
+- Declare `available(context?)` to gate the tool at runtime. It is re-evaluated on
+  every tool listing: `false` removes the tool from the model's tool list and makes
+  direct execution fail. The optional context is `{ sessionId?, projectId?, workdir? }`,
+  resolved from the calling session, so a gate can read a **project-scoped** setting
+  (declare the field with `scope: 'project'` and resolve it per project). This is the
+  right seam for a toggle such as "let the AI use this" — globally or per repo.
+
+### Workflow step types (`workflowSteps`)
+
+```ts
+registry.registerWorkflowStepType({
+  id: 'my_gate',
+  label: { en: 'My gate', fr: 'Ma porte' },
+  description: { en: 'Decides whether to continue', fr: 'Décide de continuer' },
+  color: '#6366f1',
+  parameters: [
+    { key: 'state', label: { en: 'State', fr: 'État' }, type: 'textarea', templateVariables: ['previousStepOutput'] },
+  ],
+  async execute({ config, variables, workdir, sessionId, signal }) {
+    return { result: 'auto', output: { route: 'auto' } }
+  },
+})
+```
+
+The step appears in the workflow editor dropdown as `plugin:<id>`. Its
+`parameters` describe the editor form (the host renders it generically), and the
+returned `result` is what `step_result` transitions branch on; `output` keys become
+`{{stepOutput.<key>}}` for downstream steps. String config values are resolved
+against workflow template variables before `execute` runs. A missing step type or a
+throwing handler yields `result: 'failed'` rather than blocking the run.
+
+Declare `results: ['auto', 'review', 'failed']` to list the labels `execute` can return. The
+workflow editor then offers them as a dropdown for `step_result` transitions instead of a
+free-text field, so a typo cannot silently match nothing and block the run. The executor also
+logs a warning when a plugin step's result matches no transition.
+
+Workflow files store these steps as `{ "type": "plugin", "pluginType": "<id>", "config": { … } }`.
 
 ### Commands (`commands`)
 
@@ -660,6 +701,12 @@ Endpoints are `POST /api/plugins/<pluginId>/rpc/<method>` (authenticated with
 the same session token as the rest of the API). `params` is the JSON body's
 `params`, and `context` carries `sessionId`/`workdir`. Timeouts come from
 `openfox.timeoutMs` (default 30 s) and produce a structured error.
+
+When an RPC is triggered from a chat action (`slot: 'message.actions'`), the message's
+`id` and `content` are forwarded as `params.messageId` and `params.messageContent`.
+Returning `{ content: DeclarativeNode[] }` (or `{ openPanel, content }`) updates the
+open panel in the same round-trip; `{ invalidate: ['agents'] }` refetches the named
+item lists.
 
 The `rpc` capability is enforced: if your manifest declares a non-empty
 `capabilities` list, it must include `"rpc"` or the endpoint rejects every call

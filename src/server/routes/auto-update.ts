@@ -6,6 +6,13 @@ import { logger } from '../utils/logger.js'
 import { serverT } from '../i18n.js'
 import { getSetting, SETTINGS_KEYS } from '../db/settings.js'
 import type { DatabaseRouteOptions } from '../types/route-options.js'
+import {
+  getBranchForChannel,
+  getNpmVersionTarget,
+  getOpenFoxDistribution,
+  parseRemoteUrls,
+  pickRemoteForRepository,
+} from '../utils/distribution.js'
 
 export type UpdateChannel = 'stable' | 'pre-release' | 'dev'
 
@@ -73,9 +80,11 @@ export function getEffectiveChannel(requestedChannel?: string): UpdateChannel {
   return 'stable'
 }
 
+/** Name of the remote tracking the distribution repository, per `git remote -v`. */
 async function getRemote(): Promise<string> {
+  const repository = getOpenFoxDistribution().repository
   return new Promise<string>((resolve) => {
-    const child = spawn('git', ['remote'], {
+    const child = spawn('git', ['remote', '-v'], {
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     })
@@ -83,17 +92,7 @@ async function getRemote(): Promise<string> {
     child.stdout?.on('data', (data) => {
       output += data.toString()
     })
-    child.on('close', () => {
-      const remotes = output
-        .trim()
-        .split('\n')
-        .map((r) => r.trim())
-        .filter(Boolean)
-      if (remotes.includes('upstream')) resolve('upstream')
-      else if (remotes.includes('origin')) resolve('origin')
-      else if (remotes.includes('co-l')) resolve('co-l')
-      else resolve('origin')
-    })
+    child.on('close', () => resolve(pickRemoteForRepository(parseRemoteUrls(output), repository)))
     child.on('error', () => resolve('origin'))
   })
 }
@@ -215,18 +214,21 @@ export function createAutoUpdateRoutes(options: AutoUpdateRoutesOptions = {}): R
     try {
       let latest = 'unknown'
 
-      const branchForChannel = channel === 'pre-release' ? 'pre-release' : channel === 'dev' ? 'develop' : null
-      const npmTag = channel === 'pre-release' ? 'pre-release' : channel === 'dev' ? 'dev' : null
+      const distribution = getOpenFoxDistribution()
+      const branchForChannel = getBranchForChannel(channel, distribution)
+      const npmTarget = getNpmVersionTarget(channel, distribution)
 
       if (branchForChannel) {
         let fromBranch = await getLatestBranchVersion(branchForChannel)
-        if (fromBranch === 'unknown' && npmTag) {
-          const fromNpm = await viewNpmVersion(`openfox@${npmTag}`)
+        if (fromBranch === 'unknown' && npmTarget !== distribution.package) {
+          const fromNpm = await viewNpmVersion(npmTarget)
           if (fromNpm) fromBranch = fromNpm
         }
         latest = fromBranch
       } else {
-        latest = isDev ? await getLatestBranchVersion('develop') : (await viewNpmVersion('openfox')) || 'unknown'
+        latest = isDev
+          ? await getLatestBranchVersion(distribution.branches.dev)
+          : (await viewNpmVersion(distribution.package)) || 'unknown'
       }
 
       const currentVersion = isDev ? current.replace(/-dev$/, '') : current

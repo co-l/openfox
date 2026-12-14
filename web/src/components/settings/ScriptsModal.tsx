@@ -21,14 +21,13 @@ import {
   ConfirmButton,
   DeleteIcon,
   DuplicateIcon,
-  ErrorBanner,
   DestinationSelector,
-  ModalActions,
-} from './CRUDModal'
-import { ItemsHeader } from '../shared/ItemsHeader'
-import { CRUDListScaffold } from './CRUDListScaffold'
-import { NameIdFields } from './FormFields'
-import { useCRUDForm } from './useCRUDForm'
+  NameIdFields,
+  CRUDListScaffold,
+  ItemsHeader,
+  useCRUDForm,
+} from './crud-kit'
+import { CRUDEditModal } from './CRUDEditModal'
 import { useT } from '../../hooks/useT'
 
 interface ScriptsModalProps {
@@ -267,95 +266,84 @@ export function ScriptsModal({ isOpen, onClose, initialEditId, projectDir, sessi
 
   if (view === 'edit') {
     return (
-      <Modal
+      <CRUDEditModal
         isOpen={isOpen}
         onClose={handleCancel}
         title={
           editingId ? t({ en: 'Edit Script', fr: 'Modifier le script' }) : t({ en: 'New Script', fr: 'Nouveau script' })
         }
-        size="xl"
-        footer={
-          <ModalActions
-            onCancel={handleCancel}
-            onSave={handleSave}
-            saving={saving}
-            saveDisabled={!formData.name || !formData.command.trim()}
-          />
-        }
+        saving={saving}
+        saveDisabled={!formData.name || !formData.command.trim()}
+        error={formError}
+        onSave={handleSave}
       >
-        <div className="flex flex-col h-full">
-          {formError && <ErrorBanner message={formError} />}
+        <NameIdFields
+          name={formData.name}
+          id={formData.id}
+          nameLabel={t({ en: 'Name', fr: 'Nom' })}
+          idLabel="ID"
+          namePlaceholder={t({ en: 'Jira setup', fr: 'Configuration Jira' })}
+          idPlaceholder="jira-setup"
+          readOnlyId={!!editingId}
+          onNameChange={handleNameChange}
+          onIdChange={(id) => setFormData((prev) => ({ ...prev, id }))}
+        />
 
-          <div className="space-y-3 mb-3">
-            <NameIdFields
-              name={formData.name}
-              id={formData.id}
-              nameLabel={t({ en: 'Name', fr: 'Nom' })}
-              idLabel="ID"
-              namePlaceholder={t({ en: 'Jira setup', fr: 'Configuration Jira' })}
-              idPlaceholder="jira-setup"
-              readOnlyId={!!editingId}
-              onNameChange={handleNameChange}
-              onIdChange={(id) => setFormData((prev) => ({ ...prev, id }))}
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs text-text-secondary mb-1">
+              {t({ en: 'Description', fr: 'Description' })}{' '}
+              <span className="text-text-muted">{t({ en: '(optional)', fr: '(facultatif)' })}</span>
+            </label>
+            <input
+              value={formData.description}
+              onChange={(e) => setFormData((prev) => ({ ...prev, description: e.target.value }))}
+              className="w-full px-2 py-1.5 bg-bg-tertiary border border-border rounded text-sm focus:outline-none focus:ring-1 focus:ring-accent-primary"
             />
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs text-text-secondary mb-1">
-                  {t({ en: 'Description', fr: 'Description' })}{' '}
-                  <span className="text-text-muted">{t({ en: '(optional)', fr: '(facultatif)' })}</span>
-                </label>
-                <input
-                  value={formData.description}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, description: e.target.value }))}
-                  className="w-full px-2 py-1.5 bg-bg-tertiary border border-border rounded text-sm focus:outline-none focus:ring-1 focus:ring-accent-primary"
-                />
-              </div>
-              <div>
-                <label className="block text-xs text-text-secondary mb-1">
-                  {t({ en: 'Timeout (ms)', fr: 'Délai (ms)' })}{' '}
-                  <span className="text-text-muted">{t({ en: '(optional)', fr: '(facultatif)' })}</span>
-                </label>
-                <input
-                  type="number"
-                  value={formData.timeout}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, timeout: e.target.value }))}
-                  placeholder={t({ en: '60000', fr: '60000' })}
-                  className="w-full px-2 py-1.5 bg-bg-tertiary border border-border rounded text-sm font-mono focus:outline-none focus:ring-1 focus:ring-accent-primary"
-                />
-              </div>
-            </div>
-
-            {!editingId && (
-              <DestinationSelector
-                value={formData.destination as 'project' | 'user'}
-                onChange={(v) => setFormData((prev) => ({ ...prev, destination: v }))}
-              />
-            )}
           </div>
-
-          <ScriptInputsEditor
-            inputs={formData.inputs}
-            onChange={(inputs) => setFormData((prev) => ({ ...prev, inputs }))}
-          />
-
-          <div className="flex-1 min-h-[120px] border-t border-border pt-3 flex flex-col">
-            <label className="block text-xs text-text-secondary mb-1">{t({ en: 'Command', fr: 'Commande' })}</label>
-            <textarea
-              value={formData.command}
-              onChange={(e) => setFormData((prev) => ({ ...prev, command: e.target.value }))}
-              placeholder={t({ en: './scripts/jira-setup.sh {{issue}}', fr: './scripts/jira-setup.sh {{issue}}' })}
-              className="h-64 w-full px-3 py-2 bg-bg-tertiary border border-border rounded text-sm font-mono resize-y focus:outline-none focus:ring-1 focus:ring-accent-primary"
+          <div>
+            <label className="block text-xs text-text-secondary mb-1">
+              {t({ en: 'Timeout (ms)', fr: 'Délai (ms)' })}{' '}
+              <span className="text-text-muted">{t({ en: '(optional)', fr: '(facultatif)' })}</span>
+            </label>
+            <input
+              type="number"
+              value={formData.timeout}
+              onChange={(e) => setFormData((prev) => ({ ...prev, timeout: e.target.value }))}
+              placeholder={t({ en: '60000', fr: '60000' })}
+              className="w-full px-2 py-1.5 bg-bg-tertiary border border-border rounded text-sm font-mono focus:outline-none focus:ring-1 focus:ring-accent-primary"
             />
-            <p className="text-text-muted text-[10px] mt-1">
-              {t({
-                en: 'Runs in the session workdir with no LLM call. Template variables are resolved when used from a workflow.',
-                fr: 'S’exécute dans le workdir de la session sans appel LLM. Les variables de template sont résolues depuis un workflow.',
-              })}
-            </p>
           </div>
         </div>
-      </Modal>
+
+        {!editingId && (
+          <DestinationSelector
+            value={formData.destination as 'project' | 'user'}
+            onChange={(v) => setFormData((prev) => ({ ...prev, destination: v }))}
+          />
+        )}
+
+        <ScriptInputsEditor
+          inputs={formData.inputs}
+          onChange={(inputs) => setFormData((prev) => ({ ...prev, inputs }))}
+        />
+
+        <div className="flex-1 min-h-[120px] border-t border-border pt-3 flex flex-col">
+          <label className="block text-xs text-text-secondary mb-1">{t({ en: 'Command', fr: 'Commande' })}</label>
+          <textarea
+            value={formData.command}
+            onChange={(e) => setFormData((prev) => ({ ...prev, command: e.target.value }))}
+            placeholder={t({ en: './scripts/jira-setup.sh {{issue}}', fr: './scripts/jira-setup.sh {{issue}}' })}
+            className="h-64 w-full px-3 py-2 bg-bg-tertiary border border-border rounded text-sm font-mono resize-y focus:outline-none focus:ring-1 focus:ring-accent-primary"
+          />
+          <p className="text-text-muted text-[10px] mt-1">
+            {t({
+              en: 'Runs in the session workdir with no LLM call. Template variables are resolved when used from a workflow.',
+              fr: 'S’exécute dans le workdir de la session sans appel LLM. Les variables de template sont résolues depuis un workflow.',
+            })}
+          </p>
+        </div>
+      </CRUDEditModal>
     )
   }
 

@@ -152,6 +152,72 @@ describe('Auto Update Routes', () => {
     })
   })
 
+  describe('fork distribution', () => {
+    afterEach(() => {
+      delete process.env['OPENFOX_DISTRIBUTION']
+    })
+
+    it('checks the fork npm package for the stable channel', async () => {
+      process.env['OPENFOX_DISTRIBUTION'] = JSON.stringify({
+        package: '@jamesdadams/openfox',
+        repository: 'JamesDAdams/openfox',
+      })
+
+      const res = await fetch(`${baseUrl}/api/auto-update/check?force=true`)
+      expect(res.status).toBe(200)
+
+      const viewCalls = mockSpawn.mock.calls.filter(
+        ([cmd, args]) => cmd === 'npm' && Array.isArray(args) && args[0] === 'view',
+      )
+      expect(viewCalls.map(([, args]) => (args as string[]).join(' '))).toContain('view @jamesdadams/openfox version')
+    })
+
+    it('picks the remote tracking the fork repository, not the upstream one', async () => {
+      process.env['OPENFOX_DISTRIBUTION'] = JSON.stringify({
+        package: '@jamesdadams/openfox',
+        repository: 'JamesDAdams/openfox',
+      })
+
+      mockSpawn.mockImplementation((cmd: unknown, args: unknown) => {
+        if (cmd === 'git' && Array.isArray(args) && args[0] === 'remote') {
+          return makeMockChild({
+            stdout: [
+              'upstream\tgit@github.com:co-l/openfox.git (fetch)',
+              'upstream\tgit@github.com:co-l/openfox.git (push)',
+              'fork\tgit@github.com:JamesDAdams/openfox.git (fetch)',
+              'fork\tgit@github.com:JamesDAdams/openfox.git (push)',
+            ].join('\n'),
+          })
+        }
+        if (cmd === 'git' && Array.isArray(args) && args[0] === 'fetch') return makeMockChild({ stdout: '' })
+        if (cmd === 'git' && Array.isArray(args) && args[0] === 'describe') return makeMockChild({ stdout: 'v3.0.0\n' })
+        return makeMockChild({ stdout: '' })
+      })
+
+      await fetch(`${baseUrl}/api/auto-update/check?channel=dev&force=true`)
+
+      const fetchCalls = mockSpawn.mock.calls.filter(
+        ([cmd, args]) => cmd === 'git' && Array.isArray(args) && args[0] === 'fetch',
+      )
+      expect(fetchCalls.map(([, args]) => (args as string[]).join(' '))).toContain('fetch fork develop --no-tags')
+    })
+
+    it('routes the dev channel to the configured fork branch', async () => {
+      process.env['OPENFOX_DISTRIBUTION'] = JSON.stringify({
+        package: '@jamesdadams/openfox',
+        repository: 'JamesDAdams/openfox',
+        branches: { stable: 'main', preRelease: 'pre-release', dev: 'fork-dev' },
+      })
+
+      await fetch(`${baseUrl}/api/auto-update/check?channel=dev&force=true`)
+
+      const fetchCalls = mockSpawn.mock.calls.filter(
+        ([cmd, args]) => cmd === 'git' && Array.isArray(args) && args[0] === 'fetch',
+      )
+      expect(fetchCalls.map(([, args]) => (args as string[]).join(' ')).some((c) => c.includes('fork-dev'))).toBe(true)
+    })
+  })
+
   describe('POST /api/auto-update (no auth required)', () => {
     it('returns a response with success or error and isService', async () => {
       const res = await fetch(`${baseUrl}/api/auto-update`, { method: 'POST' })

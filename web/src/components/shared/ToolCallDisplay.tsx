@@ -14,6 +14,7 @@ import { BackgroundProcessView } from './BackgroundProcessView'
 import { WorkspaceView } from './WorkspaceView'
 import { ProjectTasksView } from './ProjectTasksView'
 import { PathConfirmationButtons } from './PathConfirmationButtons'
+import { PluginMetadataView } from './PluginMetadataView'
 import { TruncatedTooltip } from './TruncatedTooltip'
 import { formatToolArgsFull, formatToolArgsWithMetadata } from '../../lib/formatToolArgs'
 import { type PendingPathConfirmation } from '../../stores/session'
@@ -400,6 +401,8 @@ export const ToolCallDisplay = memo(function ToolCallDisplay({
             tool !== 'mcp_config' &&
             tool !== 'step_done' && (
               <>
+                <PluginMetadataView metadata={metadata} />
+
                 {/* Show arguments only if there are meaningful keys */}
                 {Object.keys(args).length > 0 && (
                   <div>

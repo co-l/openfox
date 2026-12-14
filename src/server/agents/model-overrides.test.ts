@@ -109,7 +109,7 @@ describe('resolveLLMClientForAgent', () => {
     expect(result.usedOverride).toBe(true)
     expect(result.override).toEqual({ providerId: 'p1', model: 'm1' })
     expect(result.warning).toBeUndefined()
-    expect(pm.createClient).toHaveBeenCalledWith('p1', 'm1', undefined)
+    expect(pm.createClient).toHaveBeenCalledWith('p1', 'm1', undefined, undefined)
   })
 
   it('passes the override reasoningEffort to createClient', () => {
@@ -121,7 +121,7 @@ describe('resolveLLMClientForAgent', () => {
     const result = resolveLLMClientForAgent('explorer', fallback, pm)
     expect(result.usedOverride).toBe(true)
     expect(result.override).toEqual({ providerId: 'p1', model: 'm1', reasoningEffort: 'xhigh' })
-    expect(pm.createClient).toHaveBeenCalledWith('p1', 'm1', 'xhigh')
+    expect(pm.createClient).toHaveBeenCalledWith('p1', 'm1', 'xhigh', undefined)
   })
 
   it('a session-pinned effort wins over the override reasoningEffort', () => {
@@ -135,7 +135,7 @@ describe('resolveLLMClientForAgent', () => {
     const result = resolveLLMClientForAgent('explorer', fallback, pm, 'max')
     expect(result.usedOverride).toBe(true)
     expect(result.override).toEqual({ providerId: 'p1', model: 'm1', reasoningEffort: 'max' })
-    expect(pm.createClient).toHaveBeenCalledWith('p1', 'm1', 'max')
+    expect(pm.createClient).toHaveBeenCalledWith('p1', 'm1', 'max', undefined)
   })
 
   it('uses the override effort when no pin is set', () => {
@@ -145,7 +145,7 @@ describe('resolveLLMClientForAgent', () => {
     const dedicated = fakeClient('m1')
     const pm = fakeProviderManager(dedicated)
     resolveLLMClientForAgent('explorer', fallback, pm, undefined)
-    expect(pm.createClient).toHaveBeenCalledWith('p1', 'm1', 'low')
+    expect(pm.createClient).toHaveBeenCalledWith('p1', 'm1', 'low', undefined)
   })
 
   it('falls back with warning when provider no longer exists', () => {
@@ -157,5 +157,28 @@ describe('resolveLLMClientForAgent', () => {
     expect(result.warning).toContain('gone')
     expect(result.warning).toContain('m1')
     expect(result.warning).toContain('explorer')
+  })
+})
+
+describe('agent config forwarding', () => {
+  it('forwards the agent type config to the transport client', () => {
+    getSettingMock.mockReturnValue(JSON.stringify({ 'system-one': { providerId: 'p1', model: 'system-one' } }))
+    const dedicated = { getModel: () => 'system-one' } as never
+    const pm = fakeProviderManager(dedicated)
+    const config = { questionType: 'score', instructions: 'How urgent?', criteria: 'low\nhigh' }
+
+    const result = resolveLLMClientForAgent('system-one', {} as never, pm, undefined, config)
+
+    expect(result.usedOverride).toBe(true)
+    expect(pm.createClient).toHaveBeenCalledWith('p1', 'system-one', undefined, config)
+  })
+
+  it('passes no config when the agent has none', () => {
+    getSettingMock.mockReturnValue(JSON.stringify({ explorer: { providerId: 'p1', model: 'm1' } }))
+    const pm = fakeProviderManager({ getModel: () => 'm1' } as never)
+
+    resolveLLMClientForAgent('explorer', {} as never, pm)
+
+    expect(pm.createClient).toHaveBeenCalledWith('p1', 'm1', undefined, undefined)
   })
 })

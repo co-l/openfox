@@ -311,6 +311,47 @@ launched directly from that panel or referenced from a workflow:
 - **Metadata:** children may use `session_metadata`, but don't have two
   children write the same key — concurrent writers race and last write wins.
 
+### 3.6 `plugin` — a step type contributed by a plugin
+
+```jsonc
+{
+  "id": "gate",
+  "name": "Laya gate",
+  "type": "plugin",
+  "pluginType": "laya_decision", // the id the plugin registered
+  "phase": "build",
+  "config": {
+    "state": "{{previousStepOutput}}", // string values resolve as template variables
+    "preset": "triage",
+  },
+  "transitions": [
+    { "when": { "type": "step_result", "result": "auto" }, "goto": "apply" },
+    { "when": { "type": "step_result", "result": "review" }, "goto": "human_review" },
+    { "when": { "type": "always" }, "goto": "$blocked" },
+  ],
+}
+```
+
+- **Discover the types first.** A plugin contributes step types through
+  `registry.registerWorkflowStepType`. Its id, label and the parameters it accepts are
+  visible in the workflow editor's type dropdown (shown as `plugin:<id>`) and in
+  `GET /api/plugins/list` → `contributions.workflowStepTypes`. Never guess an id.
+- **`pluginType`** (required) names the contributed type. **`config`** is free-form: the
+  editor renders one field per parameter the plugin declares.
+- **Template variables** resolve in the config's **string** values before the plugin runs,
+  exactly like an `agent` prompt or a `shell` command. Non-string values pass through.
+- **What the step returns:** the plugin's handler yields `{ result, output }`.
+  - `result` is the label your `step_result` transitions match. Values are plugin-defined
+    (e.g. `auto` / `review`, or `success` / `failure`) — read them from the plugin's
+    documentation rather than assuming `success`.
+  - `output` keys become `{{stepOutput.<key>}}` for downstream steps.
+  - A missing plugin, an unregistered `pluginType`, or a throwing handler yields
+    `result: "failed"` instead of blocking, so always add a fallback `always` transition.
+- **Cost:** no LLM turn — the step is one plugin call, one `maxIterations` iteration.
+- **Editor support:** pick the type in the step panel's _Type_ dropdown. If the plugin was
+  disabled after the workflow was saved, the step shows `plugin:<id> (plugin missing)`
+  until you re-enable it or pick another type.
+
 ---
 
 ## 4. Transitions & Conditions

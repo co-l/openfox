@@ -120,6 +120,8 @@ function makePlugin(overrides: Partial<PluginInfo> = {}): PluginInfo {
       dangerLevels: 0,
       vcsProviders: 0,
       thinkingGuards: 0,
+      workflowStepTypes: 0,
+      agentTypes: 0,
     },
     ...overrides,
   }

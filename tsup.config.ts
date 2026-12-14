@@ -3,9 +3,21 @@ import { readFileSync } from 'node:fs'
 
 const pkg = JSON.parse(readFileSync('./package.json', 'utf-8'))
 
+/**
+ * Distribution identity baked into the build so the running CLI knows which
+ * npm package and repository it updates from. A fork only edits its own
+ * package.json → openfoxDistribution; no fork-specific value lives in src/.
+ */
+const distribution = pkg.openfoxDistribution ?? {
+  package: pkg.name,
+  repository: 'co-l/openfox',
+  branches: { stable: 'main', preRelease: 'pre-release', dev: 'develop' },
+}
+
 export default defineConfig({
   define: {
     'process.env.VERSION': JSON.stringify(pkg.version),
+    'process.env.OPENFOX_DISTRIBUTION': JSON.stringify(JSON.stringify(distribution)),
   },
   entry: {
     'cli/index': 'src/cli/index.ts',

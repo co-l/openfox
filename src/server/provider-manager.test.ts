@@ -573,6 +573,52 @@ describe('ProviderManager - Model Selection', () => {
       expect(models[0]!.contextWindow).toBe(900000)
     })
 
+    it('preserves `selected` for catalog-sourced models across a refresh', async () => {
+      // A transport-adapter provider exposes its models with source 'backend'.
+      // `selected` is still user intent: the model picker only lists selected
+      // models, so losing it hides the model entirely.
+      const transport = {
+        id: 'laya-transport',
+        listModels: vi.fn(async () => [
+          { id: 'system-one', contextWindow: 73728, source: 'backend' as const, selected: true },
+          { id: 'triage', contextWindow: 73728, source: 'backend' as const, selected: true },
+          { id: 'churn', contextWindow: 73728, source: 'backend' as const },
+        ]),
+        complete: vi.fn(),
+        stream: vi.fn(),
+      }
+      const adapters = { getTransport: vi.fn((id?: string) => (id === 'laya-transport' ? transport : undefined)) }
+      const chatConfig: Config = {
+        ...config,
+        providers: [
+          {
+            id: 'laya',
+            name: 'Laya',
+            url: 'http://127.0.0.1:0',
+            backend: 'laya' as never,
+            transportAdapter: 'laya-transport',
+            models: [
+              { id: 'system-one', contextWindow: 73728, source: 'backend', selected: true },
+              { id: 'triage', contextWindow: 73728, source: 'backend', selected: true },
+              { id: 'churn', contextWindow: 73728, source: 'backend' },
+            ],
+            isActive: false,
+            createdAt: new Date().toISOString(),
+          },
+        ],
+        defaultModelSelection: 'laya/triage',
+      }
+      const manager = createProviderManager(chatConfig, { adapters: adapters as never })
+
+      await manager.refreshProviderModels('laya')
+
+      const models = manager.getProviders()[0]!.models
+      const byId = new Map(models.map((model) => [model.id, model]))
+      expect(byId.get('system-one')?.selected).toBe(true)
+      expect(byId.get('triage')?.selected).toBe(true)
+      expect(byId.get('churn')?.selected).toBeUndefined()
+    })
+
     it('drops models that the authoritative transport catalog dropped on refresh', async () => {
       const transport = {
         id: 'example-transport',

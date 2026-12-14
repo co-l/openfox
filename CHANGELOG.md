@@ -1,5 +1,28 @@
 # Changelog
 
+## 3.0.0 - 2026-12-14
+
+First release of the `@jamesdadams/openfox` fork: same features as the official
+package, plus a distribution that keeps this fork updating itself.
+
+### Features
+
+- **Fork distribution on npm** — published as `@jamesdadams/openfox`, still exposing the `openfox` and `openfox-dev` executables, so existing commands keep working.
+- **Configurable update source** — a new `openfoxDistribution` block in `package.json` names the npm package, the repository and the branch behind each update channel; the build bakes it in and no fork value lives in the sources.
+- **Fork update channels** — `stable`, `pre-release` and `dev` now point at this fork's npm package and branches instead of the upstream ones.
+
+### Enhancements
+
+- **Install detection survives the built layout** — the updater walks past the `package.json` copied into `dist/` and finds the real install root, so a source checkout is recognised and updated with a git pull + build again.
+- **Remote resolution by repository** — the git remote used for releases is the one pointing at this fork, whatever it is named and whether it uses ssh or https.
+- **Agent prompt points at this repository** — the base prompt names this fork, so agents propose changes against the right project.
+
+### Bug Fixes
+
+- **Updates no longer silently reinstall the official package** — every channel installs `@jamesdadams/openfox`; an update can no longer downgrade a fork user to the upstream build.
+- **Channel wording no longer claims "official releases"** on the stable channel.
+- **Workflow shell steps receive the session environment** — `openfox ask` from a workflow shell step can reach the running server again.
+
 ## 2.0.163 - 2026-12-12
 
 ### Features

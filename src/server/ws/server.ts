@@ -1149,7 +1149,7 @@ async function handleClientMessage(
         // (all MCP tools, no session overrides) so tool add/remove is visible
         // even before a cached prompt exists.
         const { getToolRegistryForAgent } = await import('../tools/index.js')
-        const unfilteredTools = getToolRegistryForAgent(agentDef).definitions
+        const unfilteredTools = getToolRegistryForAgent(agentDef, sessionId).definitions
         const toolDiff = computePreviewToolDiff(oldCached?.tools, unfilteredTools, newTools)
 
         send({

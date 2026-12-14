@@ -7,6 +7,7 @@ import {
   buildSubAgentsSection,
 } from './prompts.js'
 import type { AgentDefinition } from '../agents/types.js'
+import { getOpenFoxDistribution } from '../utils/distribution.js'
 
 const { getSettingMock } = vi.hoisted(() => ({
   getSettingMock: vi.fn<(key: string) => string | null>(() => null),
@@ -104,9 +105,24 @@ describe('buildBasePrompt', () => {
     expect(prompt).not.toContain('Model:')
   })
 
-  it('includes OpenFox repo URL', () => {
+  it('includes the distribution repository URL, falling back to the official one', () => {
     const prompt = buildBasePrompt('/tmp/project')
-    expect(prompt).toContain('https://github.com/co-l/openfox')
+    expect(prompt).toContain(`https://github.com/${getOpenFoxDistribution().repository}`)
+  })
+
+  it('uses the distribution repository URL when one is configured', () => {
+    process.env['OPENFOX_DISTRIBUTION'] = JSON.stringify({
+      package: '@jamesdadams/openfox',
+      repository: 'JamesDAdams/openfox',
+    })
+
+    try {
+      const prompt = buildBasePrompt('/tmp/project')
+      expect(prompt).toContain('https://github.com/JamesDAdams/openfox')
+      expect(prompt).not.toContain('repo: https://github.com/co-l/openfox')
+    } finally {
+      delete process.env['OPENFOX_DISTRIBUTION']
+    }
   })
 
   it('documents scripts: storage, scriptId, and the scripts skill', () => {

@@ -84,6 +84,8 @@ export function resolveLLMClientForAgent(
   fallbackClient: LLMClientWithModel,
   providerManager: ProviderManager,
   pinnedEffort?: string,
+  /** The agent type's `config`, forwarded to the plugin transport. */
+  agentConfig?: Record<string, unknown>,
 ): AgentClientResolution {
   const override = getAgentModelOverride(agentId)
   if (!override) {
@@ -91,7 +93,7 @@ export function resolveLLMClientForAgent(
   }
 
   const effectiveEffort = pinnedEffort ?? override.reasoningEffort
-  const client = providerManager.createClient(override.providerId, override.model, effectiveEffort)
+  const client = providerManager.createClient(override.providerId, override.model, effectiveEffort, agentConfig)
   if (!client) {
     return {
       client: fallbackClient,

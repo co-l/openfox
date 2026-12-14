@@ -560,6 +560,13 @@ describe('FlowDiagram card positions', () => {
     fireEvent.mouseUp(window)
     expect(onMoveStep).not.toHaveBeenCalled()
   })
+
+  it('centers the diagram horizontally inside a wider scroll viewport', () => {
+    renderDiagram()
+    const svg = document.querySelector('svg') as SVGSVGElement
+    expect(svg.style.marginLeft).toBe('auto')
+    expect(svg.style.marginRight).toBe('auto')
+  })
 })
 
 describe('FlowDiagram cards', () => {

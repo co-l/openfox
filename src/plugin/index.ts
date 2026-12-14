@@ -15,6 +15,8 @@ import type {
   PluginUiOverride,
   PluginUiPanel,
   PluginVcsProvider,
+  PluginWorkflowStepType,
+  PluginAgentType,
 } from '../shared/plugin.js'
 import type {
   ProviderAccessContext,
@@ -127,12 +129,30 @@ export interface PluginToolResult {
   success: boolean
   output?: string
   error?: string
+  /** Tool-specific metadata forwarded verbatim to the chat UI. */
+  metadata?: Record<string, unknown>
+}
+
+/**
+ * Context a plugin tool's `available()` gate is evaluated with. Resolved from
+ * the calling session so a gate can read a project-scoped setting.
+ */
+export interface PluginToolAvailabilityContext {
+  sessionId?: string
+  projectId?: string
+  workdir?: string
 }
 
 export interface PluginTool {
   name: string
   description: string
   parameters: Record<string, unknown>
+  /**
+   * Optional runtime gate. Re-evaluated on every tool-listing call: when it
+   * returns false the tool is hidden from the model and cannot be executed.
+   * This is how a plugin exposes a setting that turns AI use on or off.
+   */
+  available?(context?: PluginToolAvailabilityContext): boolean
   execute(args: Record<string, unknown>, context: PluginToolContext): Promise<PluginToolResult>
 }
 
@@ -175,6 +195,12 @@ export type {
   PluginModelPopoverView,
   PluginModelSublineItem,
   PluginModelBadge,
+  PluginWorkflowStepContext,
+  PluginWorkflowStepParameter,
+  PluginWorkflowStepResult,
+  PluginWorkflowStepType,
+  PluginAgentType,
+  PluginAgentTypeView,
 } from '../shared/plugin.js'
 
 export interface PluginModelMetadataProvider {
@@ -291,6 +317,8 @@ export interface PluginRegistry {
   registerDangerLevel(dangerLevel: PluginDangerLevel): void
   registerVcsProvider(provider: PluginVcsProvider): void
   registerThinkingGuard(guard: PluginThinkingGuard): void
+  registerWorkflowStepType(stepType: PluginWorkflowStepType): void
+  registerAgentType(agentType: PluginAgentType): void
 }
 
 export interface PluginPathAccessContext {

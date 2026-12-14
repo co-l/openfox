@@ -7,6 +7,7 @@ import { pluginSettingsResource, providersResource } from '../../lib/resources'
 import { invokePluginRpc, savePluginSettings } from '../../lib/plugin-actions'
 import { Button } from '../shared/Button'
 import { Toggle } from '../shared/Toggle'
+import { InfoHint } from '../shared/InfoHint'
 import { PlusIcon, TrashIcon, OpenExternalIcon, FolderIcon } from '../shared/icons'
 import { DirectoryBrowser } from '../shared/DirectoryBrowser'
 import type {
@@ -600,18 +601,30 @@ export function PluginSettingsForm({
                   </div>
                 ) : field.type === 'select' ? (
                   withLinkButton(
-                    <select
-                      id={`plugin-setting-${field.key}`}
-                      value={String(value ?? '')}
-                      onChange={(event) => setValues((state) => ({ ...state, [field.key]: event.target.value }))}
-                      className={FIELD_CLASS}
-                    >
-                      {(field.options ?? []).map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {localize(option.label)}
-                        </option>
-                      ))}
-                    </select>,
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        id={`plugin-setting-${field.key}`}
+                        value={String(value ?? '')}
+                        onChange={(event) => setValues((state) => ({ ...state, [field.key]: event.target.value }))}
+                        className={FIELD_CLASS}
+                      >
+                        {(field.options ?? []).map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {localize(option.label)}
+                          </option>
+                        ))}
+                      </select>
+                      {(() => {
+                        const option = field.options?.find((o) => o.value === String(value ?? ''))
+                        if (!option?.hint) return null
+                        return (
+                          <InfoHint
+                            hint={localize(option.hint)}
+                            label={t({ en: 'How this works', fr: 'Comment ça marche' })}
+                          />
+                        )
+                      })()}
+                    </div>,
                   )
                 ) : field.type === 'list' ? (
                   <ListFieldInput

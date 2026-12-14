@@ -30,6 +30,10 @@ const backendSchema = z.enum([
   'openai',
   'anthropic',
   'opencode-go',
+  // Transport-only decision engine contributed by a plugin (e.g. Laya). Must
+  // stay in sync with `LlmBackend`, or a provider carrying it fails validation
+  // and the whole config silently falls back to empty.
+  'laya',
   'unknown',
 ])
 
@@ -201,12 +205,25 @@ export type GlobalConfig = z.infer<typeof configSchema>
 export async function loadGlobalConfig(mode: Mode, configPathOverride?: string): Promise<GlobalConfig> {
   const configPath = configPathOverride ?? getGlobalConfigPath(mode)
 
+  let content: string
   try {
-    const content = await readFile(configPath, 'utf-8')
-    const parsed = JSON.parse(content)
-    return configSchema.parse(parsed)
+    content = await readFile(configPath, 'utf-8')
   } catch {
+    // No config file yet — a first run, not an error.
     return configSchema.parse({})
+  }
+
+  // A file that exists but no longer matches the schema must NOT degrade into
+  // an empty config: the next save would write that emptiness back and wipe
+  // every provider and MCP server. Surface it loudly instead.
+  try {
+    return configSchema.parse(JSON.parse(content))
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    throw new Error(
+      `Invalid OpenFox config at ${configPath}: ${detail}. ` +
+        'Fix or restore the file — refusing to load an empty config over it.',
+    )
   }
 }
 

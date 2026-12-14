@@ -53,6 +53,8 @@ import { setPluginMessageTransforms } from './message-transforms.js'
 import { setPluginDangerLevels } from './danger-levels.js'
 import { setPluginVcsProviders } from './vcs-providers.js'
 import { setPluginThinkingGuards } from './thinking-guards.js'
+import { setPluginWorkflowStepTypes } from './workflow-step-types.js'
+import { setPluginAgentTypes } from './agent-types.js'
 import { setPluginHookEmitter } from './hook-emitter.js'
 import { PluginUpdateChecker, type PluginUpdateInfo } from './update-checker.js'
 
@@ -390,6 +392,8 @@ export class PluginHost {
     setPluginDangerLevels(this.registry.getDangerLevels())
     setPluginVcsProviders(this.registry.getVcsProviders())
     setPluginThinkingGuards(this.registry.getThinkingGuards())
+    setPluginWorkflowStepTypes(this.registry.getWorkflowStepTypes())
+    setPluginAgentTypes(this.registry.getAgentTypes())
     void this.refreshSkillSources()
   }
 
@@ -544,18 +548,26 @@ function toServerTool(tool: PluginTool): Tool {
       type: 'function',
       function: { name: tool.name, description: tool.description, parameters: tool.parameters },
     },
+    ...(tool.available
+      ? {
+          available: (context?: { sessionId?: string; projectId?: string; workdir?: string }) =>
+            tool.available!(context),
+        }
+      : {}),
     execute: async (args, context: ToolContext) => {
       const started = Date.now()
       try {
         const result = await tool.execute(args, {
           sessionId: context.sessionId,
           workdir: context.workdir,
+          ...(context.projectId ? { projectId: context.projectId } : {}),
           ...(context.signal ? { signal: context.signal } : {}),
         })
         return {
           success: result.success,
           ...(result.output !== undefined ? { output: result.output } : {}),
           ...(result.error !== undefined ? { error: result.error } : {}),
+          ...(result.metadata !== undefined ? { metadata: result.metadata } : {}),
           durationMs: Date.now() - started,
           truncated: false,
         }

@@ -43,10 +43,27 @@ export function resolveLlmMode(raw: string | undefined): PublishE2eLlmMode {
   throw new Error(`Invalid OPENFOX_PUBLISH_E2E_LLM="${raw}" (expected "local" or "prod")`)
 }
 
-/** Production config path, overridable via `OPENFOX_PUBLISH_E2E_PROD_CONFIG`. */
-export function resolveProdConfigPath(env: NodeJS.ProcessEnv = process.env, home: string = homedir()): string {
+/**
+ * Production config path, overridable via `OPENFOX_PUBLISH_E2E_PROD_CONFIG`.
+ * Follows the same per-platform directories as `src/cli/paths.ts` — a macOS
+ * install keeps its config under Application Support, so the XDG-only path
+ * made `OPENFOX_PUBLISH_E2E_LLM=prod` unusable on a Mac.
+ */
+export function resolveProdConfigPath(
+  env: NodeJS.ProcessEnv = process.env,
+  home: string = homedir(),
+  platform: NodeJS.Platform = process.platform,
+): string {
   const override = env['OPENFOX_PUBLISH_E2E_PROD_CONFIG']?.trim()
-  return override ? override : join(home, '.config', 'openfox', 'config.json')
+  if (override) return override
+  switch (platform) {
+    case 'darwin':
+      return join(home, 'Library', 'Application Support', 'openfox', 'config.json')
+    case 'win32':
+      return join(env['APPDATA'] ?? join(home, 'AppData', 'Roaming'), 'openfox', 'config.json')
+    default:
+      return join(env['XDG_CONFIG_HOME'] ?? join(home, '.config'), 'openfox', 'config.json')
+  }
 }
 
 function asString(value: unknown): string | undefined {

@@ -3,23 +3,39 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WorkflowsModal } from './WorkflowsModal'
 
-const { mockResourceState, mockCreateWorkflow, mockUpdateWorkflow, mockDeleteWorkflow, mockDuplicateWorkflow } =
-  vi.hoisted(() => ({
-    mockResourceState: {
-      data: { defaults: [], userItems: [], projectItems: [] } as {
-        defaults: Array<{ id: string; name: string; color?: string; scope: 'user' | 'project' | 'builtin' }>
-        userItems: Array<{ id: string; name: string; color?: string; scope: 'user' | 'project' | 'builtin' }>
-        projectItems: Array<{ id: string; name: string; color?: string; scope: 'user' | 'project' | 'builtin' }>
-      },
-      loading: false,
-      error: undefined,
-      refresh: vi.fn(),
+interface WorkflowRow {
+  id: string
+  name: string
+  description?: string
+  version?: string
+  color?: string
+  scope: 'user' | 'project' | 'builtin'
+}
+
+const {
+  mockResourceState,
+  mockCreateWorkflow,
+  mockUpdateWorkflow,
+  mockDeleteWorkflow,
+  mockDuplicateWorkflow,
+  mockDefaultRefresh,
+} = vi.hoisted(() => ({
+  mockResourceState: {
+    data: { defaults: [], userItems: [], projectItems: [] } as {
+      defaults: Array<WorkflowRow>
+      userItems: Array<WorkflowRow>
+      projectItems: Array<WorkflowRow>
     },
-    mockCreateWorkflow: vi.fn(async () => ({ success: true })),
-    mockUpdateWorkflow: vi.fn(async () => ({ success: true })),
-    mockDeleteWorkflow: vi.fn(async () => ({ success: true })),
-    mockDuplicateWorkflow: vi.fn(async () => ({ success: true })),
-  }))
+    loading: false,
+    error: undefined,
+    refresh: vi.fn(),
+  },
+  mockCreateWorkflow: vi.fn(async () => ({ success: true })),
+  mockUpdateWorkflow: vi.fn(async () => ({ success: true })),
+  mockDeleteWorkflow: vi.fn(async () => ({ success: true })),
+  mockDuplicateWorkflow: vi.fn(async () => ({ success: true })),
+  mockDefaultRefresh: vi.fn<() => Promise<unknown>>(async () => null),
+}))
 
 vi.mock('../../lib/workflows-actions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/workflows-actions')>()
@@ -35,6 +51,14 @@ vi.mock('../../lib/workflows-actions', async (importOriginal) => {
 vi.mock('../../hooks/useResource', () => ({
   useResource: () => mockResourceState,
 }))
+
+vi.mock('../../lib/resources', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/resources')>()
+  return {
+    ...actual,
+    workflowDefaultResource: { ...actual.workflowDefaultResource, refresh: mockDefaultRefresh },
+  }
+})
 
 const reviewUser = {
   id: 'review',
@@ -109,5 +133,44 @@ describe('WorkflowsModal confirm-delete scoping', () => {
     await vi.waitFor(() => {
       expect(mockDeleteWorkflow).toHaveBeenCalledWith('review', 'project', undefined)
     })
+  })
+})
+
+describe('WorkflowsModal built-in edit', () => {
+  afterEach(cleanup)
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockResourceState.data = {
+      defaults: [
+        {
+          id: 'build-verify',
+          name: 'Build & Verify',
+          description: '',
+          version: '1.0.0',
+          color: '#3b82f6',
+          scope: 'builtin',
+        },
+      ],
+      userItems: [],
+      projectItems: [],
+    }
+    mockDefaultRefresh.mockResolvedValue({
+      metadata: { id: 'build-verify', name: 'Build & Verify', description: '', version: '1.0.0', color: '#3b82f6' },
+      entryStep: 's1',
+      settings: { maxIterations: 50 },
+      steps: [],
+    })
+  })
+
+  it('opens the built-in workflow read-only instead of a blank New Workflow form', async () => {
+    render(<WorkflowsModal isOpen onClose={vi.fn()} />)
+
+    fireEvent.click(screen.getByTitle('Edit'))
+
+    await vi.waitFor(() => {
+      expect(screen.getByRole('button', { name: /Duplicate & Customize/ })).toBeDefined()
+    })
+    expect(screen.queryByRole('button', { name: /^Save & Close$/ })).toBeNull()
   })
 })

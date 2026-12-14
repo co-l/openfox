@@ -302,6 +302,7 @@ export async function activatePluginAction(
         ...(context['value'] !== undefined ? { value: context['value'] } : {}),
         ...(context['modelId'] ? { modelId: context['modelId'] } : {}),
         ...(context['providerId'] ? { providerId: context['providerId'] } : {}),
+        ...(typeof context['messageContent'] === 'string' ? { messageContent: context['messageContent'] } : {}),
       }
       const rpcResult = await invokePluginRpc(pluginId, activation.method, mergedParams, pluginRpcContext(context))
 

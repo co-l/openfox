@@ -37,18 +37,38 @@ describe('resolveLlmMode', () => {
 })
 
 describe('resolveProdConfigPath', () => {
-  it('defaults to the prod config in the home directory', () => {
-    expect(resolveProdConfigPath({}, '/home/conrad')).toBe(join('/home/conrad', '.config', 'openfox', 'config.json'))
+  it('defaults to the XDG prod config on linux', () => {
+    expect(resolveProdConfigPath({}, '/home/conrad', 'linux')).toBe(
+      join('/home/conrad', '.config', 'openfox', 'config.json'),
+    )
+  })
+
+  it('honours XDG_CONFIG_HOME on linux', () => {
+    expect(resolveProdConfigPath({ XDG_CONFIG_HOME: '/xdg' }, '/home/conrad', 'linux')).toBe(
+      join('/xdg', 'openfox', 'config.json'),
+    )
+  })
+
+  it('uses Application Support on macOS, where the CLI keeps its config', () => {
+    expect(resolveProdConfigPath({}, '/Users/conrad', 'darwin')).toBe(
+      join('/Users/conrad', 'Library', 'Application Support', 'openfox', 'config.json'),
+    )
+  })
+
+  it('uses APPDATA on Windows', () => {
+    expect(
+      resolveProdConfigPath({ APPDATA: 'C:\\Users\\conrad\\AppData\\Roaming' }, 'C:\\Users\\conrad', 'win32'),
+    ).toBe(join('C:\\Users\\conrad\\AppData\\Roaming', 'openfox', 'config.json'))
   })
 
   it('honours the OPENFOX_PUBLISH_E2E_PROD_CONFIG override', () => {
-    expect(resolveProdConfigPath({ OPENFOX_PUBLISH_E2E_PROD_CONFIG: '/tmp/other.json' }, '/home/conrad')).toBe(
+    expect(resolveProdConfigPath({ OPENFOX_PUBLISH_E2E_PROD_CONFIG: '/tmp/other.json' }, '/home/conrad', 'linux')).toBe(
       '/tmp/other.json',
     )
   })
 
   it('ignores a blank override', () => {
-    expect(resolveProdConfigPath({ OPENFOX_PUBLISH_E2E_PROD_CONFIG: '  ' }, '/home/conrad')).toBe(
+    expect(resolveProdConfigPath({ OPENFOX_PUBLISH_E2E_PROD_CONFIG: '  ' }, '/home/conrad', 'linux')).toBe(
       join('/home/conrad', '.config', 'openfox', 'config.json'),
     )
   })

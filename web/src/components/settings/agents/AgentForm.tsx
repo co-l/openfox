@@ -4,8 +4,10 @@ import { FormField, ErrorBanner } from '../CRUDModal'
 import { DropdownMenu } from '../../shared/DropdownMenu'
 import { ModelPicker } from '../../shared/ModelPicker'
 import { Toggle } from '../../shared/Toggle'
+import { AgentConfigFields } from './AgentConfigFields'
 import { parseAllowedTools, serializeTools } from './tools'
 import type { Provider } from '../../../stores/config'
+import type { PluginAgentTypeView } from '@shared/plugin.js'
 import { useT } from '../../../hooks/useT'
 
 interface AgentFormProps {
@@ -21,6 +23,13 @@ interface AgentFormProps {
   isReadOnly: boolean
   availableTools: { name: string; actions: string[]; topLevelOnly?: boolean; isMcp?: boolean; mcpServer?: string }[]
   providers: Provider[]
+  /** Plugin-contributed agent types, listed next to Agent / Sub-agent. */
+  agentTypes?: PluginAgentTypeView[]
+  /** Selected plugin agent type id, when the agent is backed by a plugin engine. */
+  formType?: string
+  /** Values for the agent type's configFields. */
+  formConfig?: Record<string, string | number | boolean>
+  onConfigChange?: (key: string, value: string | number | boolean) => void
   onNameChange: (name: string) => void
   onIdChange: (id: string) => void
   onDescriptionChange: (desc: string) => void
@@ -29,6 +38,7 @@ interface AgentFormProps {
   onColorChange: (color: string) => void
   onModelChange: (model: string | undefined) => void
   onPromptChange: (prompt: string) => void
+  onTypeChange?: (type: string | undefined) => void
 }
 
 export function AgentForm({
@@ -44,6 +54,10 @@ export function AgentForm({
   isReadOnly,
   availableTools,
   providers,
+  agentTypes,
+  formType,
+  formConfig = {},
+  onConfigChange = () => {},
   onNameChange,
   onIdChange,
   onDescriptionChange,
@@ -52,8 +66,20 @@ export function AgentForm({
   onColorChange,
   onModelChange,
   onPromptChange,
+  onTypeChange,
 }: AgentFormProps) {
   const t = useT()
+  const activeAgentType = (agentTypes ?? []).find((entry) => entry.id === formType)
+  const engineOnly = activeAgentType?.hidesChatOptions === true
+  const configFields = activeAgentType?.configFields ?? []
+  const restrictedProviders = activeAgentType
+    ? providers.filter((p) => activeAgentType.providerId === '*' || p.id === activeAgentType.providerId)
+    : providers
+  const allowedModels = activeAgentType?.models
+  const modelAllowed = allowedModels?.length
+    ? (_providerId: string, modelId: string) => allowedModels.includes(modelId)
+    : undefined
+
   const granularTools = parseAllowedTools(formTools)
   const filteredTools = availableTools.filter((t) => !(formSubagent && t.topLevelOnly) && !t.isMcp)
   const mcpTools = availableTools.filter((t) => t.isMcp && !(formSubagent && t.topLevelOnly))
@@ -127,11 +153,15 @@ export function AgentForm({
           />
           <div>
             <label className="block text-xs text-text-secondary mb-1">{t({ en: 'Type', fr: 'Type' })}</label>
-            <div className="flex items-center gap-3 h-[34px]">
+            <div className="flex flex-wrap items-center gap-2 h-[34px]">
               <button
-                onClick={() => !isReadOnly && onSubagentChange(false)}
+                onClick={() => {
+                  if (isReadOnly) return
+                  onTypeChange?.(undefined)
+                  onSubagentChange(false)
+                }}
                 className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
-                  !formSubagent
+                  !formSubagent && !formType
                     ? 'bg-accent-primary/25 text-accent-primary'
                     : 'bg-bg-tertiary text-text-muted hover:text-text-secondary'
                 } ${isReadOnly ? 'pointer-events-none opacity-60' : ''}`}
@@ -139,15 +169,33 @@ export function AgentForm({
                 {t({ en: 'Agent', fr: 'Agent' })}
               </button>
               <button
-                onClick={() => !isReadOnly && onSubagentChange(true)}
+                onClick={() => {
+                  if (isReadOnly) return
+                  onTypeChange?.(undefined)
+                  onSubagentChange(true)
+                }}
                 className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
-                  formSubagent
+                  formSubagent && !formType
                     ? 'bg-accent-primary/25 text-accent-primary'
                     : 'bg-bg-tertiary text-text-muted hover:text-text-secondary'
                 } ${isReadOnly ? 'pointer-events-none opacity-60' : ''}`}
               >
                 {t({ en: 'Sub-agent', fr: 'Sous-agent' })}
               </button>
+              {(agentTypes ?? []).map((agentType) => (
+                <button
+                  key={agentType.id}
+                  title={agentType.description ? t(agentType.description) : undefined}
+                  onClick={() => !isReadOnly && onTypeChange?.(agentType.id)}
+                  className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
+                    formType === agentType.id
+                      ? 'bg-accent-primary/25 text-accent-primary'
+                      : 'bg-bg-tertiary text-text-muted hover:text-text-secondary'
+                  } ${isReadOnly ? 'pointer-events-none opacity-60' : ''}`}
+                >
+                  {t(agentType.label)}
+                </button>
+              ))}
               <div className="flex items-center gap-1.5 ml-auto">
                 <label className="text-xs text-text-secondary">{t({ en: 'Color', fr: 'Couleur' })}</label>
                 <input
@@ -168,9 +216,10 @@ export function AgentForm({
               {t({ en: 'Model override', fr: 'Remplacement du modèle' })}
             </label>
             <ModelPicker
-              providers={providers}
+              providers={restrictedProviders}
               value={formModel}
               onChange={onModelChange}
+              {...(modelAllowed ? { isModelAllowed: modelAllowed } : {})}
               defaultLabel={t({ en: 'Default (global model)', fr: 'Défaut (modèle global)' })}
             />
             <p className="text-[10px] text-text-muted mt-0.5">
@@ -182,98 +231,118 @@ export function AgentForm({
           </div>
         )}
 
-        <div>
-          <label className="block text-xs text-text-secondary mb-1">{t({ en: 'Tools', fr: 'Outils' })}</label>
-          <ScrollArea className="flex flex-wrap gap-1.5 p-2 bg-bg-tertiary border border-border rounded max-h-32">
-            {filteredTools.map((tool) => {
-              const isSelected = granularTools.has(tool.name)
-              const hasActions = tool.actions.length > 0
-              const selectedActions = granularTools.get(tool.name) || new Set()
+        {activeAgentType && configFields.length > 0 && (
+          <div className="rounded border border-border bg-bg-tertiary/40 p-3 space-y-3">
+            <p className="text-[10px] text-text-muted">
+              {t({
+                en: 'This agent type is backed by the plugin engine: it answers the question below instead of generating prose.',
+                fr: 'Ce type d’agent est propulsé par le moteur du plugin : il répond à la question ci-dessous au lieu de générer du texte.',
+              })}
+            </p>
+            <AgentConfigFields
+              fields={configFields}
+              values={formConfig}
+              isReadOnly={isReadOnly}
+              onChange={onConfigChange}
+            />
+          </div>
+        )}
 
-              if (!hasActions) {
-                return (
-                  <button
-                    key={tool.name}
-                    onClick={() => !isReadOnly && toggleTool(tool.name)}
-                    className={`px-1.5 py-0.5 rounded text-xs font-mono transition-colors flex items-center gap-1 ${
-                      isSelected
-                        ? 'bg-accent-primary/25 text-accent-primary'
-                        : 'bg-bg-primary text-text-muted hover:text-text-secondary'
-                    } ${isReadOnly ? 'pointer-events-none' : 'cursor-pointer'}`}
-                  >
-                    <span>{tool.name}</span>
-                  </button>
-                )
-              }
+        {!engineOnly && (
+          <div>
+            <label className="block text-xs text-text-secondary mb-1">{t({ en: 'Tools', fr: 'Outils' })}</label>
+            <ScrollArea className="flex flex-wrap gap-1.5 p-2 bg-bg-tertiary border border-border rounded max-h-32">
+              {filteredTools.map((tool) => {
+                const isSelected = granularTools.has(tool.name)
+                const hasActions = tool.actions.length > 0
+                const selectedActions = granularTools.get(tool.name) || new Set()
 
-              if (isReadOnly) {
-                return (
-                  <button
-                    key={tool.name}
-                    className="px-1.5 py-0.5 rounded text-xs font-mono flex items-center gap-1 bg-bg-primary text-text-muted pointer-events-none opacity-60"
-                  >
-                    <span>{tool.name}</span>
-                    <span className="text-[10px]">*</span>
-                  </button>
-                )
-              }
-
-              return (
-                <DropdownMenu
-                  key={tool.name}
-                  trigger={
+                if (!hasActions) {
+                  return (
                     <button
+                      key={tool.name}
+                      onClick={() => !isReadOnly && toggleTool(tool.name)}
                       className={`px-1.5 py-0.5 rounded text-xs font-mono transition-colors flex items-center gap-1 ${
                         isSelected
                           ? 'bg-accent-primary/25 text-accent-primary'
                           : 'bg-bg-primary text-text-muted hover:text-text-secondary'
-                      } cursor-pointer`}
+                      } ${isReadOnly ? 'pointer-events-none' : 'cursor-pointer'}`}
                     >
                       <span>{tool.name}</span>
-                      {selectedActions.size > 0 && <span className="text-[10px]">*</span>}
                     </button>
-                  }
-                  minWidth="160px"
-                  items={[
-                    ...tool.actions.map((action) => ({
-                      label: (
-                        <label className="flex items-center gap-2 cursor-pointer" htmlFor={`${tool.name}-${action}`}>
-                          <input
-                            type="checkbox"
-                            id={`${tool.name}-${action}`}
-                            checked={selectedActions.has(action)}
-                            onChange={() => toggleToolAction(tool.name, action)}
-                            disabled={isReadOnly}
-                            className="w-3 h-3 rounded accent-accent-primary"
-                          />
-                          <span>{action}</span>
-                        </label>
-                      ),
-                      closeOnClick: false,
-                    })),
-                    {
-                      label: isSelected
-                        ? t({ en: 'Deselect all', fr: 'Tout désélectionner' })
-                        : t({ en: 'Select all', fr: 'Tout sélectionner' }),
-                      closeOnClick: false,
-                      onClick: () => {
-                        if (isSelected) {
-                          toggleTool(tool.name)
-                        } else {
-                          const newGranular = new Map(granularTools)
-                          newGranular.set(tool.name, new Set(tool.actions))
-                          onToolsChange(serializeTools(newGranular))
-                        }
-                      },
-                    },
-                  ]}
-                />
-              )
-            })}
-          </ScrollArea>
-        </div>
+                  )
+                }
 
-        {mcpGroups.size > 0 &&
+                if (isReadOnly) {
+                  return (
+                    <button
+                      key={tool.name}
+                      className="px-1.5 py-0.5 rounded text-xs font-mono flex items-center gap-1 bg-bg-primary text-text-muted pointer-events-none opacity-60"
+                    >
+                      <span>{tool.name}</span>
+                      <span className="text-[10px]">*</span>
+                    </button>
+                  )
+                }
+
+                return (
+                  <DropdownMenu
+                    key={tool.name}
+                    trigger={
+                      <button
+                        className={`px-1.5 py-0.5 rounded text-xs font-mono transition-colors flex items-center gap-1 ${
+                          isSelected
+                            ? 'bg-accent-primary/25 text-accent-primary'
+                            : 'bg-bg-primary text-text-muted hover:text-text-secondary'
+                        } cursor-pointer`}
+                      >
+                        <span>{tool.name}</span>
+                        {selectedActions.size > 0 && <span className="text-[10px]">*</span>}
+                      </button>
+                    }
+                    minWidth="160px"
+                    items={[
+                      ...tool.actions.map((action) => ({
+                        label: (
+                          <label className="flex items-center gap-2 cursor-pointer" htmlFor={`${tool.name}-${action}`}>
+                            <input
+                              type="checkbox"
+                              id={`${tool.name}-${action}`}
+                              checked={selectedActions.has(action)}
+                              onChange={() => toggleToolAction(tool.name, action)}
+                              disabled={isReadOnly}
+                              className="w-3 h-3 rounded accent-accent-primary"
+                            />
+                            <span>{action}</span>
+                          </label>
+                        ),
+                        closeOnClick: false,
+                      })),
+                      {
+                        label: isSelected
+                          ? t({ en: 'Deselect all', fr: 'Tout désélectionner' })
+                          : t({ en: 'Select all', fr: 'Tout sélectionner' }),
+                        closeOnClick: false,
+                        onClick: () => {
+                          if (isSelected) {
+                            toggleTool(tool.name)
+                          } else {
+                            const newGranular = new Map(granularTools)
+                            newGranular.set(tool.name, new Set(tool.actions))
+                            onToolsChange(serializeTools(newGranular))
+                          }
+                        },
+                      },
+                    ]}
+                  />
+                )
+              })}
+            </ScrollArea>
+          </div>
+        )}
+
+        {!engineOnly &&
+          mcpGroups.size > 0 &&
           (() => {
             const allMcpToolNames = new Set(mcpTools.map((t) => t.name))
             const hasMcpNone = granularTools.has('__mcp_none__')
@@ -429,16 +498,18 @@ export function AgentForm({
           })()}
       </div>
 
-      <div className="flex-1 min-h-[150px] pt-3 flex flex-col">
-        <label className="block text-xs text-text-secondary mb-1">{t({ en: 'Prompt', fr: 'Invite' })}</label>
-        <textarea
-          value={formPrompt}
-          onChange={(e) => !isReadOnly && onPromptChange(e.target.value)}
-          readOnly={isReadOnly}
-          placeholder={t({ en: 'Instructions for this agent...', fr: 'Instructions pour cet agent...' })}
-          className={`h-80 w-full px-3 py-2 bg-bg-tertiary border border-border rounded text-sm font-mono resize-y focus:outline-none focus:ring-1 focus:ring-accent-primary ${isReadOnly ? 'opacity-60' : ''}`}
-        />
-      </div>
+      {!engineOnly && (
+        <div className="flex-1 min-h-[150px] pt-3 flex flex-col">
+          <label className="block text-xs text-text-secondary mb-1">{t({ en: 'Prompt', fr: 'Invite' })}</label>
+          <textarea
+            value={formPrompt}
+            onChange={(e) => !isReadOnly && onPromptChange(e.target.value)}
+            readOnly={isReadOnly}
+            placeholder={t({ en: 'Instructions for this agent...', fr: 'Instructions pour cet agent...' })}
+            className={`h-80 w-full px-3 py-2 bg-bg-tertiary border border-border rounded text-sm font-mono resize-y focus:outline-none focus:ring-1 focus:ring-accent-primary ${isReadOnly ? 'opacity-60' : ''}`}
+          />
+        </div>
+      )}
     </div>
   )
 }

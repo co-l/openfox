@@ -821,7 +821,13 @@ describe('executeWorkflow mode changes', () => {
       llmClient: { getModel: () => 'deepseek-v4-flash' } as never,
     })
 
-    expect(resolveLLMClientForAgent).toHaveBeenCalledWith('builder', expect.anything(), mockProviderManager, undefined)
+    expect(resolveLLMClientForAgent).toHaveBeenCalledWith(
+      'builder',
+      expect.anything(),
+      mockProviderManager,
+      undefined,
+      undefined,
+    )
     expect(runAgentTurn).toHaveBeenCalledWith(
       expect.objectContaining({
         llmClient: overrideClient,

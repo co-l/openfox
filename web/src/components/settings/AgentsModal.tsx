@@ -12,6 +12,7 @@ import { ModelPicker } from '../shared/ModelPicker'
 import { PluginZone } from '../plugins/PluginZone'
 import { parseModelValue } from '../../lib/model-value'
 import { useT } from '../../hooks/useT'
+import { usePlugins } from '../../hooks/usePlugins'
 
 interface AgentsModalProps {
   isOpen: boolean
@@ -19,6 +20,25 @@ interface AgentsModalProps {
   initialEditId?: string | null
   /** Project root workdir this modal was opened from — scopes project agents shown and saved. */
   projectDir?: string
+}
+
+/**
+ * Prompt written into an engine-backed agent's `.agent.md`. The engine ignores
+ * it (it answers the configured question), but the file must stay readable and
+ * non-empty, and the question is what a human needs to understand it.
+ */
+function defaultEnginePrompt(name: string, config: Record<string, string | number | boolean>): string {
+  const question = typeof config['instructions'] === 'string' ? config['instructions'] : ''
+  const type = typeof config['questionType'] === 'string' ? config['questionType'] : 'choice'
+  return [
+    `# ${name}`,
+    '',
+    `This agent answers one typed \`${type}\` question with the Laya System One engine.`,
+    '',
+    question ? `Question: ${question}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n')
 }
 
 function toSlug(name: string): string {
@@ -36,6 +56,8 @@ export function AgentsModal({ isOpen, onClose, initialEditId, projectDir }: Agen
   const userItems = data?.userItems ?? []
   const projectItems = data?.projectItems ?? []
   const modelOverrides = data?.modelOverrides ?? {}
+  const { contributions } = usePlugins()
+  const agentTypes = contributions.agentTypes ?? []
 
   const [view, setView] = useState<'list' | 'edit'>('list')
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -48,6 +70,11 @@ export function AgentsModal({ isOpen, onClose, initialEditId, projectDir }: Agen
   const [formTools, setFormTools] = useState<string[]>([])
   const [formColor, setFormColor] = useState('#6b7280')
   const [formModel, setFormModel] = useState<string | undefined>(undefined)
+  const [formType, setFormType] = useState<string | undefined>(undefined)
+  // A plugin agent type that owns the whole agent (no chat surface): its prompt
+  // is derived, so it must not block saving when left empty.
+  const engineOnly = agentTypes.find((entry) => entry.id === formType)?.hidesChatOptions === true
+  const [formConfig, setFormConfig] = useState<Record<string, string | number | boolean>>({})
   const [formPrompt, setFormPrompt] = useState('')
   const [formDestination, setFormDestination] = useState<'project' | 'user'>('user')
   const [formError, setFormError] = useState('')
@@ -69,6 +96,8 @@ export function AgentsModal({ isOpen, onClose, initialEditId, projectDir }: Agen
     setFormSubagent(agent.metadata.subagent)
     setFormTools(agent.metadata.allowedTools)
     setFormColor(agent.metadata.color ?? '#6b7280')
+    setFormType(agent.metadata.type)
+    setFormConfig(agent.metadata.config ?? {})
     setFormPrompt(agent.prompt)
     setFormError('')
     setLoadingModel(true)
@@ -95,6 +124,8 @@ export function AgentsModal({ isOpen, onClose, initialEditId, projectDir }: Agen
     setFormSubagent(content.metadata.subagent)
     setFormTools(content.metadata.allowedTools)
     setFormColor(content.metadata.color ?? '#6b7280')
+    setFormType(content.metadata.type)
+    setFormConfig(content.metadata.config ?? {})
     setFormPrompt(content.prompt)
     setFormError('')
     if (setAsNew) {
@@ -181,6 +212,8 @@ export function AgentsModal({ isOpen, onClose, initialEditId, projectDir }: Agen
     setFormSubagent(false)
     setFormTools(['read_file'])
     setFormColor('#6b7280')
+    setFormType(undefined)
+    setFormConfig({})
     setFormPrompt('')
     setFormDestination('user')
     setFormError('')
@@ -207,8 +240,12 @@ export function AgentsModal({ isOpen, onClose, initialEditId, projectDir }: Agen
 
   const handleSave = async () => {
     const id = editingId ?? formId
-    if (!id || !formName || !formPrompt) {
-      setFormError(t({ en: 'Name and prompt are required.', fr: 'Le nom et l’invite sont requis.' }))
+    if (!id || !formName || (!engineOnly && !formPrompt)) {
+      setFormError(
+        engineOnly
+          ? t({ en: 'Name is required.', fr: 'Le nom est requis.' })
+          : t({ en: 'Name and prompt are required.', fr: 'Le nom et l’invite sont requis.' }),
+      )
       return
     }
 
@@ -223,8 +260,12 @@ export function AgentsModal({ isOpen, onClose, initialEditId, projectDir }: Agen
         subagent: formSubagent,
         allowedTools: formTools.filter((t) => !alwaysAllowedNames.has(t)),
         color: formColor,
+        ...(formType ? { type: formType } : {}),
+        ...(formType && Object.keys(formConfig).length > 0 ? { config: formConfig } : {}),
       },
-      prompt: formPrompt,
+      // An engine-backed agent answers a typed question instead of following a
+      // prompt, but the agent file still needs one: describe what it decides.
+      prompt: formPrompt || defaultEnginePrompt(formName, formConfig),
     }
 
     const result = editingId
@@ -306,7 +347,7 @@ export function AgentsModal({ isOpen, onClose, initialEditId, projectDir }: Agen
                 onCancel={handleCancel}
                 onSave={handleSave}
                 saving={saving}
-                saveDisabled={!formName || !formPrompt || loadingModel}
+                saveDisabled={!formName || (!engineOnly && !formPrompt) || loadingModel}
               />
             )
           }
@@ -325,6 +366,10 @@ export function AgentsModal({ isOpen, onClose, initialEditId, projectDir }: Agen
             isReadOnly={isReadOnly}
             availableTools={availableTools}
             providers={readProviders()?.providers ?? []}
+            agentTypes={agentTypes}
+            formType={formType}
+            formConfig={formConfig}
+            onConfigChange={(key, value) => setFormConfig((prev) => ({ ...prev, [key]: value }))}
             onNameChange={handleNameChange}
             onIdChange={setFormId}
             onDescriptionChange={setFormDescription}
@@ -338,6 +383,18 @@ export function AgentsModal({ isOpen, onClose, initialEditId, projectDir }: Agen
             onColorChange={setFormColor}
             onModelChange={setFormModel}
             onPromptChange={setFormPrompt}
+            onTypeChange={(type) => {
+              setFormType(type)
+              if (!type) return
+              const agentType = agentTypes.find((entry) => entry.id === type)
+              setFormSubagent(true)
+              setFormModel(undefined)
+              const defaults: Record<string, string | number | boolean> = {}
+              for (const field of agentType?.configFields ?? []) {
+                if (field.default !== undefined) defaults[field.key] = field.default
+              }
+              setFormConfig(defaults)
+            }}
           />
         </Modal>
         <BuiltInModelModal

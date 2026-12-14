@@ -50,7 +50,7 @@ export interface UserStep extends StepBase {
   type: 'user'
 }
 
-export type WorkflowStep = AgentStep | SubAgentStep | ShellStep | UserStep | ParallelStep
+export type WorkflowStep = AgentStep | SubAgentStep | ShellStep | UserStep | ParallelStep | PluginStep
 
 interface StepBase {
   /** Unique within this workflow */
@@ -155,6 +155,24 @@ export interface ParallelStep extends StepBase {
   children: ParallelChildStep[]
   /** Max children running at once (default: all children) */
   maxConcurrency?: number
+}
+
+// ============================================================================
+// Plugin step
+// ============================================================================
+
+/**
+ * Runs a step type contributed by a plugin (`registry.registerWorkflowStepType`).
+ * The core knows nothing about the plugin: it resolves the step's string
+ * `config` values against template variables, hands them to the registered
+ * handler, and maps the returned `result`/`output` into transitions.
+ */
+export interface PluginStep extends StepBase {
+  type: 'plugin'
+  /** Id of the registered plugin step type. */
+  pluginType: string
+  /** Free-form step configuration; string values support template variables. */
+  config?: Record<string, unknown>
 }
 
 // ============================================================================
