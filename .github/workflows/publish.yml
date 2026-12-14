@@ -65,6 +65,14 @@ jobs:
       # unit tests, build, verify:pack). `prepublishOnly` would repeat them and
       # then drive the Playwright full-stack e2e, which needs a downloadable
       # browser and a reachable LLM — neither is available on a stock runner.
+      # Surfaces which identity the token carries: a granular token that cannot
+      # create a package returns 404 instead of 403, so the publish error alone
+      # does not say whether the scope or the 2FA bypass is wrong.
+      - name: Token identity
+        run: |
+          echo "user: $(npm whoami)"
+          echo "target: $(node -p "require('./package.json').name")"
+
       - name: Publish
         if: github.event_name == 'push' || inputs.dry_run == false
         run: npm publish --access public --ignore-scripts
