@@ -1,6 +1,6 @@
 import { readdir, readFile, writeFile, mkdir, copyFile, stat, rm, unlink } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { join, resolve, sep, basename } from 'node:path'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 import type Database from 'better-sqlite3'
 import { VERSION } from '../../constants.js'
 import {
@@ -40,6 +40,8 @@ export interface RestoreOptions {
   configPath?: string | undefined
   /** Defer the database swap to the next startup (used when a live connection is open). */
   deferDatabase?: boolean | undefined
+  /** Where the deferred-restore marker is written; defaults to the global data dir. */
+  pendingRestorePath?: string | undefined
 }
 
 export function getBackupsDir(mode: Mode = 'production'): string {
@@ -228,8 +230,12 @@ export async function restoreBackup(
     // pages, so the database swap is deferred to the next startup via a
     // marker file instead of being applied under a live connection.
     if (options.deferDatabase) {
+      const pendingRestorePath = options.pendingRestorePath ?? getPendingRestorePath(mode)
+      // An install may not have created its data directory yet (fresh machine,
+      // CI runner), and writing the marker must not depend on that.
+      await mkdir(dirname(pendingRestorePath), { recursive: true })
       await writeFile(
-        getPendingRestorePath(mode),
+        pendingRestorePath,
         JSON.stringify({ backupDir, databasePath: dbPath, requestedAt: new Date().toISOString() }, null, 2),
         'utf-8',
       )

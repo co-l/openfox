@@ -117,11 +117,13 @@ describe('backup system', () => {
     db.exec("UPDATE test SET value = 'modified'")
     db.close()
 
+    const pendingRestorePath = join(testDir, 'pending-restore.json')
     const result = await restoreBackup(manifest.id, {
       backupsDir,
       configPath,
       databasePath: dbPath,
       deferDatabase: true,
+      pendingRestorePath,
     })
 
     expect(result.requiresRestart).toBe(true)
@@ -132,6 +134,10 @@ describe('backup system', () => {
     const row = liveDb.prepare('SELECT value FROM test WHERE id = 1').get() as { value: string }
     expect(row.value).toBe('modified')
     liveDb.close()
+
+    // The marker lands where the caller asked, not in the real data directory.
+    const marker = JSON.parse(await readFile(pendingRestorePath, 'utf-8')) as { databasePath: string }
+    expect(marker.databasePath).toBe(dbPath)
   })
 
   it('deletes a backup', async () => {
