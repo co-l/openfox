@@ -16,7 +16,7 @@ _Workflows — Contract-driven execution pipeline_
 ## Quick Start
 
 ```bash
-npm i -g @jamesdadams/openfox
+npm i -g @james_d_adams/openfox
 openfox
 ```
 
@@ -25,7 +25,7 @@ On first run, OpenFox automatically detects your local LLM backend (vLLM, sglang
 ## Coming from the Official OpenFox
 
 This is a fork of [co-l/openfox](https://github.com/co-l/openfox), published on npm as
-[`@jamesdadams/openfox`](https://www.npmjs.com/package/@jamesdadams/openfox). The package is
+[`@james_d_adams/openfox`](https://www.npmjs.com/package/@james_d_adams/openfox). The package is
 versioned `3.x` because it carries features the official package no longer ships.
 
 Switch with a clean uninstall first — keeping both installed leaves two `openfox`
@@ -34,7 +34,7 @@ was run from:
 
 ```bash
 npm uninstall -g openfox
-npm i -g @jamesdadams/openfox
+npm i -g @james_d_adams/openfox
 openfox install          # refresh the persistent launcher (~/.local/bin/openfox)
 openfox service install  # only if you run OpenFox as a systemd/launchd service
 openfox
@@ -48,7 +48,7 @@ providers and plugins carry over unchanged.
 ### Going back to the official package
 
 ```bash
-npm uninstall -g @jamesdadams/openfox
+npm uninstall -g @james_d_adams/openfox
 npm i -g openfox
 openfox install
 ```
@@ -63,7 +63,7 @@ installed by an update:
 
 | Channel       | Source                                            |
 | ------------- | ------------------------------------------------- |
-| `stable`      | npm `latest` of `@jamesdadams/openfox`            |
+| `stable`      | npm `latest` of `@james_d_adams/openfox`          |
 | `pre-release` | the `pre-release` branch of `JamesDAdams/openfox` |
 | `dev`         | the `develop` branch of `JamesDAdams/openfox`     |
 

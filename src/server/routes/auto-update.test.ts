@@ -159,7 +159,7 @@ describe('Auto Update Routes', () => {
 
     it('checks the fork npm package for the stable channel', async () => {
       process.env['OPENFOX_DISTRIBUTION'] = JSON.stringify({
-        package: '@jamesdadams/openfox',
+        package: '@james_d_adams/openfox',
         repository: 'JamesDAdams/openfox',
       })
 
@@ -169,12 +169,12 @@ describe('Auto Update Routes', () => {
       const viewCalls = mockSpawn.mock.calls.filter(
         ([cmd, args]) => cmd === 'npm' && Array.isArray(args) && args[0] === 'view',
       )
-      expect(viewCalls.map(([, args]) => (args as string[]).join(' '))).toContain('view @jamesdadams/openfox version')
+      expect(viewCalls.map(([, args]) => (args as string[]).join(' '))).toContain('view @james_d_adams/openfox version')
     })
 
     it('picks the remote tracking the fork repository, not the upstream one', async () => {
       process.env['OPENFOX_DISTRIBUTION'] = JSON.stringify({
-        package: '@jamesdadams/openfox',
+        package: '@james_d_adams/openfox',
         repository: 'JamesDAdams/openfox',
       })
 
@@ -204,7 +204,7 @@ describe('Auto Update Routes', () => {
 
     it('routes the dev channel to the configured fork branch', async () => {
       process.env['OPENFOX_DISTRIBUTION'] = JSON.stringify({
-        package: '@jamesdadams/openfox',
+        package: '@james_d_adams/openfox',
         repository: 'JamesDAdams/openfox',
         branches: { stable: 'main', preRelease: 'pre-release', dev: 'fork-dev' },
       })

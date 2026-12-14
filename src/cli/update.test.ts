@@ -128,7 +128,7 @@ describe('runUpdate', () => {
   it('installs the scoped fork package and never the upstream one', async () => {
     setPlatform('linux')
     process.env['OPENFOX_DISTRIBUTION'] = JSON.stringify({
-      package: '@jamesdadams/openfox',
+      package: '@james_d_adams/openfox',
       repository: 'JamesDAdams/openfox',
     })
     mockSpawnSync.mockReturnValueOnce(spawnResult(0, '3.0.0\n')).mockReturnValueOnce(spawnResult(0))
@@ -139,13 +139,13 @@ describe('runUpdate', () => {
 
       const [cmd, args] = mockSpawnSync.mock.calls[0]!
       expect(cmd).toBe('npm')
-      expect(args).toEqual(['view', '@jamesdadams/openfox', 'version'])
+      expect(args).toEqual(['view', '@james_d_adams/openfox', 'version'])
 
       const installCall = mockSpawnSync.mock.calls[1]!
       expect(Array.isArray(installCall[1]) ? installCall[1] : []).toEqual([
         'install',
         '-g',
-        '@jamesdadams/openfox@latest',
+        '@james_d_adams/openfox@latest',
       ])
     } finally {
       delete process.env['OPENFOX_DISTRIBUTION']
@@ -154,12 +154,12 @@ describe('runUpdate', () => {
 
   it('reads the scoped package from the install root, not the package.json copied into dist', () => {
     const tree: Record<string, PackageManifestLike> = {
-      '/install': { name: '@jamesdadams/openfox', bin: { openfox: './dist/cli/index.js' } },
-      '/install/dist': { name: '@jamesdadams/openfox', bin: { openfox: './cli/index.js' } },
+      '/install': { name: '@james_d_adams/openfox', bin: { openfox: './dist/cli/index.js' } },
+      '/install/dist': { name: '@james_d_adams/openfox', bin: { openfox: './cli/index.js' } },
       '/install/dist/cli': {},
     }
 
-    expect(findPackageRoot('/install/dist/cli', '@jamesdadams/openfox', (dir) => tree[dir])).toBe('/install')
+    expect(findPackageRoot('/install/dist/cli', '@james_d_adams/openfox', (dir) => tree[dir])).toBe('/install')
   })
 
   it('recognises an install from an openfox bin when the name is not the configured one', () => {
@@ -167,7 +167,7 @@ describe('runUpdate', () => {
       '/opt/weird': { name: 'some-unpublished-name', bin: { openfox: './cli.js' } },
     }
 
-    expect(findPackageRoot('/opt/weird', '@jamesdadams/openfox', (dir) => packages[dir])).toBe('/opt/weird')
+    expect(findPackageRoot('/opt/weird', '@james_d_adams/openfox', (dir) => packages[dir])).toBe('/opt/weird')
   })
 
   it('recognises the upstream package when nothing is configured, so an official install still updates', () => {

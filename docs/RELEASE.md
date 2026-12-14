@@ -3,9 +3,9 @@
 > Playbook for AI agents publishing OpenFox releases.
 > Read this before every release to ensure CHANGELOG.md stays accurate and useful.
 
-## Fork releases (`@jamesdadams/openfox`)
+## Fork releases (`@james_d_adams/openfox`)
 
-This repository publishes the fork `@jamesdadams/openfox`, not the official `openfox`
+This repository publishes the fork `@james_d_adams/openfox`, not the official `openfox`
 package. Everything below still applies, with four differences:
 
 1. **Identity lives in `package.json`** — `name`, `version`, `repository`, `homepage`,
@@ -18,7 +18,7 @@ package. Everything below still applies, with four differences:
    exist on the fork reports itself as unavailable instead of falling back to upstream.
 3. **CI publishes, because the account has 2FA** — a local `npm publish` fails with
    `E403 ... Two-factor authentication or granular access token with bypass 2fa enabled`.
-   Create a Granular Access Token (scope `@jamesdadams`, Read and write, "bypass 2FA"),
+   Create a Granular Access Token (scope `@james_d_adams`, Read and write, "bypass 2FA"),
    store it as the `NPM_TOKEN` repository secret, then publish by pushing a tag:
 
    ```bash

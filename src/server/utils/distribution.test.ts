@@ -56,21 +56,21 @@ describe('openfox distribution', () => {
 
   it('reads a fork distribution from the injected configuration', () => {
     process.env[ENV_KEY] = JSON.stringify({
-      package: '@jamesdadams/openfox',
+      package: '@james_d_adams/openfox',
       repository: 'JamesDAdams/openfox',
       branches: { stable: 'main', preRelease: 'pre-release', dev: 'develop' },
     })
 
-    expect(getOpenFoxDistribution().package).toBe('@jamesdadams/openfox')
+    expect(getOpenFoxDistribution().package).toBe('@james_d_adams/openfox')
     expect(getRepositoryUrl()).toBe('https://github.com/JamesDAdams/openfox')
-    expect(getNpmVersionTarget('stable')).toBe('@jamesdadams/openfox')
-    expect(getNpmVersionTarget('dev')).toBe('@jamesdadams/openfox@dev')
-    expect(getInstallTarget(null)).toBe('@jamesdadams/openfox@latest')
+    expect(getNpmVersionTarget('stable')).toBe('@james_d_adams/openfox')
+    expect(getNpmVersionTarget('dev')).toBe('@james_d_adams/openfox@dev')
+    expect(getInstallTarget(null)).toBe('@james_d_adams/openfox@latest')
     expect(getInstallTarget('develop')).toBe('git+https://github.com/JamesDAdams/openfox.git#develop')
   })
 
   it('fills missing branch entries with upstream defaults', () => {
-    process.env[ENV_KEY] = JSON.stringify({ package: '@jamesdadams/openfox', repository: 'JamesDAdams/openfox' })
+    process.env[ENV_KEY] = JSON.stringify({ package: '@james_d_adams/openfox', repository: 'JamesDAdams/openfox' })
 
     const distribution = getOpenFoxDistribution()
     expect(distribution.branches).toEqual({ stable: 'main', preRelease: 'pre-release', dev: 'develop' })
@@ -78,7 +78,7 @@ describe('openfox distribution', () => {
 
   it('maps channels to the configured branches', () => {
     process.env[ENV_KEY] = JSON.stringify({
-      package: '@jamesdadams/openfox',
+      package: '@james_d_adams/openfox',
       repository: 'JamesDAdams/openfox',
       branches: { stable: 'main', preRelease: 'fork-preview', dev: 'fork-dev' },
     })

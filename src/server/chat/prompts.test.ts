@@ -112,7 +112,7 @@ describe('buildBasePrompt', () => {
 
   it('uses the distribution repository URL when one is configured', () => {
     process.env['OPENFOX_DISTRIBUTION'] = JSON.stringify({
-      package: '@jamesdadams/openfox',
+      package: '@james_d_adams/openfox',
       repository: 'JamesDAdams/openfox',
     })
 

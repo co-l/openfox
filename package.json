@@ -1,5 +1,5 @@
 {
-  "name": "@jamesdadams/openfox",
+  "name": "@james_d_adams/openfox",
   "version": "3.0.0",
   "description": "Local-LLM-first agentic coding assistant (fork with plugins, scripts and workflow upgrades)",
   "type": "module",
@@ -11,7 +11,7 @@
     "openfox-dev": "./dist/cli/dev.js"
   },
   "openfoxDistribution": {
-    "package": "@jamesdadams/openfox",
+    "package": "@james_d_adams/openfox",
     "repository": "JamesDAdams/openfox",
     "branches": {
       "stable": "main",

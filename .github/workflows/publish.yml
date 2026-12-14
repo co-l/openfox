@@ -1,9 +1,9 @@
 name: Publish
 
-# Publishes @jamesdadams/openfox to npm when a release tag is pushed, and opens
+# Publishes @james_d_adams/openfox to npm when a release tag is pushed, and opens
 # the matching GitHub release.
 #
-# Required secret: NPM_TOKEN — a Granular Access Token scoped to @jamesdadams
+# Required secret: NPM_TOKEN — a Granular Access Token scoped to @james_d_adams
 # with Read and write permission and "bypass 2FA" enabled (the account has 2FA,
 # so a classic interactive login cannot publish from CI).
 
