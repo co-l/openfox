@@ -40,6 +40,14 @@
     "icon": "https://openrouter.ai/favicon.ico"
   },
   {
+    "name": "openfox-openrouter-quota",
+    "displayName": "OpenRouter Quota",
+    "description": "Reports OpenRouter usage and quotas to OpenFox via the quota plugin.",
+    "githubUrl": "https://github.com/pledou/openfox-openrouter-quota",
+    "author": "Pierre Leduc",
+    "icon": "https://openrouter.ai/favicon.ico"
+  },
+  {
     "name": "openfox-opencode-free",
     "displayName": "OpenCode (Free Models)",
     "description": "OpenCode provider filtered to free models only (-free suffix), with automatic hourly model updates (1x/hour) and API key auth.",
